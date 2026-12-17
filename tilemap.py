@@ -1,60 +1,65 @@
-# tilemap.py — Tile map rendering, wall-query logic, and theme switching.
+# tilemap.py — Tile map rendering, wall-query logic, and per-map themes.
 
+from dataclasses import dataclass
 import pygame
 from settings import (
     TILE_SIZE, SCREEN_WIDTH, SCREEN_HEIGHT,
     WALL_COLOR, FLOOR_COLOR,
     DUNGEON_WALL_COLOR, DUNGEON_FLOOR_COLOR,
-    TILE_FLOOR, TILE_WALL, TILE_EXIT,
+    TILE_WALL, TILE_EXIT,
 )
 
-# ---- Tile type constants (imported from settings above) ------
-# TILE_FLOOR = 0  (imported from settings)
-# TILE_WALL  = 1  (imported from settings)
-# TILE_EXIT  = 2  (imported from settings, re-exported below for convenience)
 
-# ---- Active theme colors (module-level, changed by set_*_theme()) ------
-_current_wall_color  = WALL_COLOR
-_current_floor_color = FLOOR_COLOR
+# ---- Themes ------------------------------------------------------------
 
-# Pre-compute border shades from the base constants (updated with the theme)
-def _wall_border():
-    return tuple(max(0, c - 20) for c in _current_wall_color)
-
-def _floor_border():
-    return tuple(max(0, c - 15) for c in _current_floor_color)
+@dataclass(frozen=True)
+class Theme:
+    """Immutable colour palette for a map."""
+    wall_color: tuple
+    floor_color: tuple
 
 
-# ---- Theme switching ---------------------------------------------------
-
-def set_town_theme() -> None:
-    """Switch tile colors back to the overworld (town) palette."""
-    global _current_wall_color, _current_floor_color
-    _current_wall_color  = WALL_COLOR
-    _current_floor_color = FLOOR_COLOR
+TOWN_THEME = Theme(WALL_COLOR, FLOOR_COLOR)
+DUNGEON_THEME = Theme(DUNGEON_WALL_COLOR, DUNGEON_FLOOR_COLOR)
 
 
-def set_dungeon_theme() -> None:
-    """Switch tile colors to the underground (dungeon) palette."""
-    global _current_wall_color, _current_floor_color
-    _current_wall_color  = DUNGEON_WALL_COLOR
-    _current_floor_color = DUNGEON_FLOOR_COLOR
+def _wall_border(theme: Theme) -> tuple:
+    return tuple(max(0, c - 20) for c in theme.wall_color)
+
+
+def _floor_border(theme: Theme) -> tuple:
+    return tuple(max(0, c - 15) for c in theme.floor_color)
+
+
+def _exit_fill(theme: Theme) -> tuple:
+    """EXIT tiles use a slightly brighter floor so they read as portals."""
+    return tuple(min(255, c + 25) for c in theme.floor_color)
+
+
+def _exit_border(theme: Theme) -> tuple:
+    return tuple(min(255, c + 40) for c in theme.floor_color)
 
 
 # ---- TileMap class -----------------------------------------------------
 
 class TileMap:
-    """Holds tile data and draws the visible portion of the map."""
+    """
+    Holds tile data, pre-renders the full map once, and blits only the
+    visible portion when drawing.
+    """
 
-    def __init__(self, data: list):
+    def __init__(self, grid: list, theme: Theme = TOWN_THEME):
         """
         Args:
-            data: 2-D list [row][col] of tile type integers.
-                  Row 0 is the top of the map.
+            grid:  2-D list [row][col] of tile type integers.
+                   Row 0 is the top of the map.
+            theme: Theme supplying wall/floor colors for this map instance.
         """
-        self._data   = data
-        self._height = len(data)
-        self._width  = len(data[0]) if self._height > 0 else 0
+        self._data   = grid
+        self._height = len(grid)
+        self._width  = len(grid[0]) if self._height > 0 else 0
+        self.theme   = theme
+        self._surface = self._prerender()
 
     # ------------------------------------------------------------------ #
     #  Properties                                                          #
@@ -69,6 +74,46 @@ class TileMap:
     def height(self) -> int:
         """Map height in tiles."""
         return self._height
+
+    # ------------------------------------------------------------------ #
+    #  Pre-rendering                                                       #
+    # ------------------------------------------------------------------ #
+
+    def _prerender(self) -> pygame.Surface:
+        """Render every tile once onto an internal surface."""
+        surface = pygame.Surface((self._width * TILE_SIZE, self._height * TILE_SIZE))
+        # .convert() needs an active display; skip it for headless tests
+        if pygame.display.get_surface() is not None:
+            surface = surface.convert()
+
+        theme        = self.theme
+        wall_fill    = theme.wall_color
+        wall_border  = _wall_border(theme)
+        floor_fill   = theme.floor_color
+        floor_border = _floor_border(theme)
+        exit_fill    = _exit_fill(theme)
+        exit_border  = _exit_border(theme)
+
+        for row in range(self._height):
+            for col in range(self._width):
+                tile_type = self._data[row][col]
+
+                if tile_type == TILE_WALL:
+                    fill_color   = wall_fill
+                    border_color = wall_border
+                elif tile_type == TILE_EXIT:
+                    fill_color   = exit_fill
+                    border_color = exit_border
+                else:
+                    # TILE_FLOOR (and any future floor-like tiles)
+                    fill_color   = floor_fill
+                    border_color = floor_border
+
+                rect = pygame.Rect(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE)
+                pygame.draw.rect(surface, fill_color,   rect)
+                pygame.draw.rect(surface, border_color, rect, 1)  # 1-px border
+
+        return surface
 
     # ------------------------------------------------------------------ #
     #  Public API                                                          #
@@ -95,10 +140,7 @@ class TileMap:
 
     def draw(self, surface: pygame.Surface, camera_offset: tuple):
         """
-        Draw only the tiles currently visible on screen (plus a 1-tile margin).
-
-        Uses the module-level theme colors set by set_town_theme() /
-        set_dungeon_theme().
+        Blit the visible portion of the pre-rendered map onto *surface*.
 
         Args:
             surface:       The pygame surface to draw onto.
@@ -107,35 +149,22 @@ class TileMap:
         """
         off_x, off_y = camera_offset
 
-        # Tile range visible on screen (clamped to map bounds)
-        start_col = max(0, int(off_x // TILE_SIZE) - 1)
-        start_row = max(0, int(off_y // TILE_SIZE) - 1)
-        end_col   = min(self._width,  int((off_x + SCREEN_WIDTH)  // TILE_SIZE) + 2)
-        end_row   = min(self._height, int((off_y + SCREEN_HEIGHT) // TILE_SIZE) + 2)
+        # Source position inside the pre-rendered map (clamped to >= 0)
+        src_x = int(off_x)
+        src_y = int(off_y)
+        dst_x = 0
+        dst_y = 0
+        if src_x < 0:
+            dst_x = -src_x
+            src_x = 0
+        if src_y < 0:
+            dst_y = -src_y
+            src_y = 0
 
-        # Compute borders from current theme (cheap tuple comprehension)
-        w_border = _wall_border()
-        f_border = _floor_border()
+        # Clip the source area to the map bounds
+        area_w = min(SCREEN_WIDTH - dst_x, self._surface.get_width() - src_x)
+        area_h = min(SCREEN_HEIGHT - dst_y, self._surface.get_height() - src_y)
+        if area_w <= 0 or area_h <= 0:
+            return
 
-        for row in range(start_row, end_row):
-            for col in range(start_col, end_col):
-                tile_type = self._data[row][col]
-
-                screen_x = col * TILE_SIZE - int(off_x)
-                screen_y = row * TILE_SIZE - int(off_y)
-
-                if tile_type == TILE_WALL:
-                    fill_color   = _current_wall_color
-                    border_color = w_border
-                elif tile_type == TILE_EXIT:
-                    # EXIT tile — slightly brighter floor so it reads as a portal
-                    fill_color   = tuple(min(255, c + 25) for c in _current_floor_color)
-                    border_color = tuple(min(255, c + 40) for c in _current_floor_color)
-                else:
-                    # TILE_FLOOR (and any future floor-like tiles)
-                    fill_color   = _current_floor_color
-                    border_color = f_border
-
-                rect = pygame.Rect(screen_x, screen_y, TILE_SIZE, TILE_SIZE)
-                pygame.draw.rect(surface, fill_color,   rect)
-                pygame.draw.rect(surface, border_color, rect, 1)  # 1-px border
+        surface.blit(self._surface, (dst_x, dst_y), (src_x, src_y, area_w, area_h))

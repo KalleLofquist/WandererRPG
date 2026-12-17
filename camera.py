@@ -68,6 +68,29 @@ class Camera:
             self.shake_offset_x = 0.0
             self.shake_offset_y = 0.0
 
+    def snap_to(self, player_rect: pygame.Rect) -> None:
+        """
+        Center the camera on the player immediately, clamped to map bounds.
+
+        Used when entering a map (including cached revisits) so the first
+        rendered frame — and any fade-in — already shows the player.
+        Clears any active screen shake.
+        """
+        target_x = player_rect.centerx - SCREEN_WIDTH  / 2
+        target_y = player_rect.centery - SCREEN_HEIGHT / 2
+
+        max_x = max(0.0, self.map_width_px  - SCREEN_WIDTH)
+        max_y = max(0.0, self.map_height_px - SCREEN_HEIGHT)
+
+        self.offset_x = max(0.0, min(target_x, max_x))
+        self.offset_y = max(0.0, min(target_y, max_y))
+
+        # Clear shake state so the entry frame is stable
+        self.shake_duration = 0
+        self.shake_intensity = 0
+        self.shake_offset_x = 0.0
+        self.shake_offset_y = 0.0
+
     def trigger_shake(self, intensity: float, duration: int):
         """Start a screen shake effect."""
         self.shake_intensity = intensity

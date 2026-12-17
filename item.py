@@ -2,6 +2,7 @@
 
 import math
 import pygame
+import sounds
 from settings import (
     TILE_SIZE, ITEM_SIZE,
     POTION_COLOR, POTION_HEAL_AMOUNT, POTION_PULSE_FRAMES,
@@ -87,12 +88,7 @@ class HealthPotion(Item):
         heal = min(POTION_HEAL_AMOUNT, player.max_hp - player.hp)
         if heal > 0:
             player.hp += heal
-            # Play potion chime (lazy import avoids circular dependency)
-            try:
-                import sounds
-                sounds.play_potion()
-            except Exception:
-                pass
+            sounds.play_potion()
             return True   # consumed on successful heal
         
         return False  # no heal, potion stays on ground

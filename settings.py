@@ -42,7 +42,7 @@ ENEMY_DAMAGE          = 10
 ENEMY_SPEED           = 1.5
 ENEMY_DETECT_RADIUS   = 150    # px — sight range
 ENEMY_LOSE_RADIUS     = 225    # px — chase broken at 1.5× detect
-ENEMY_ATTACK_RANGE    = 30     # px — melee reach
+ENEMY_ATTACK_RANGE    = 20     # px — melee reach (matches the old fairness-tuned reach)
 ENEMY_ATTACK_COOLDOWN = 90     # frames between enemy attacks
 ENEMY_HIT_FLASH_FRAMES = 8     # frames to show white-flash effect
 ENEMY_WAYPOINT_ARRIVE_DIST = 4 # px — waypoint arrival threshold
@@ -120,6 +120,12 @@ HUD_XP_BAR_COLOR    = (100,  80, 200)   # purple
 HUD_XP_BAR_BG_COLOR = (30,   20,  60)
 HUD_LEVEL_UP_COLOR  = (255, 220,  50)   # gold
 
+# --- Pause overlay ---
+PAUSE_FONT_SIZE  = 48
+PAUSE_TEXT_COLOR = (255, 255, 255)
+PAUSE_DIM_COLOR  = (0, 0, 0, 140)   # RGBA — dims the world while paused
+
 # --- Game states ---
 GAME_STATE_PLAYING   = 'playing'
+GAME_STATE_PAUSED    = 'paused'
 GAME_STATE_GAME_OVER = 'game_over'

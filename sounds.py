@@ -10,6 +10,7 @@
 #   pygame.init()
 #   sounds.init()                                 # generate all assets
 
+import logging
 import pygame
 
 try:
@@ -17,6 +18,8 @@ try:
     _NUMPY_OK = True
 except ImportError:
     _NUMPY_OK = False
+
+logger = logging.getLogger(__name__)
 
 # ---- Audio constants ---------------------------------------------------
 _SAMPLE_RATE = 44100   # Hz — must match pre_init
@@ -83,18 +86,63 @@ def _sine_sound(freq: float, duration: float, decay_rate: float = 10.0,
 
 
 # ------------------------------------------------------------------ #
+#  Internal playback helpers                                           #
+# ------------------------------------------------------------------ #
+
+def _play(sound) -> None:
+    """Play *sound* on the default channel; no-op if audio is unavailable."""
+    if sound is None:
+        return
+    if not pygame.mixer.get_init():
+        return
+    try:
+        sound.play()
+    except pygame.error as exc:
+        logger.debug("Sound playback failed: %s", exc)
+
+
+def _play_music(sound) -> None:
+    """Start (or restart) a looping track on the reserved music channel."""
+    if not pygame.mixer.get_init():
+        return
+    if sound is None or _music_channel is None:
+        return
+    try:
+        _music_channel.stop()
+        _music_channel.play(sound, loops=-1)
+    except pygame.error as exc:
+        logger.debug("Music playback failed: %s", exc)
+
+
+# ------------------------------------------------------------------ #
 #  Public API                                                          #
 # ------------------------------------------------------------------ #
 
 def init() -> None:
     """
     Generate all sound assets.  Must be called once after pygame.init().
-    Safe to call even if numpy is unavailable — does nothing in that case.
+    Safe to call even if numpy or the mixer is unavailable — does nothing
+    in that case.
     """
     global _swing, _hit_enemy, _hit_player, _potion, _dialogue
     global _level_up_sound, _town_drone, _dungeon_drone, _music_channel
 
+    # Reset first so a partial regeneration can never leave stale assets.
+    _swing          = None
+    _hit_enemy      = None
+    _hit_player     = None
+    _potion         = None
+    _dialogue       = None
+    _level_up_sound = None
+    _town_drone     = None
+    _dungeon_drone  = None
+    _music_channel  = None
+
     if not _NUMPY_OK:
+        logger.debug("numpy unavailable — procedural audio disabled")
+        return
+    if not pygame.mixer.get_init():
+        logger.debug("Mixer not initialised — procedural audio disabled")
         return
 
     sr = _SAMPLE_RATE
@@ -109,8 +157,8 @@ def init() -> None:
         wave = (np.sin(phase).astype(np.float32) * env * 32767).astype(np.int16)
         _swing = _to_sound(wave)
         _swing.set_volume(_SFX_VOL)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to generate swing sound: %s", exc)
 
     # ---- hit_enemy — 0.1 s, low thud: 120 Hz + white noise, fast decay -
     try:
@@ -123,16 +171,16 @@ def init() -> None:
         wave  = (np.clip(wave, -1.0, 1.0) * 32767).astype(np.int16)
         _hit_enemy = _to_sound(wave)
         _hit_enemy.set_volume(_SFX_VOL)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to generate hit_enemy sound: %s", exc)
 
     # ---- hit_player — 0.15 s, hurt sound: 300 Hz → 150 Hz, moderate decay
     try:
         wave = _sweep_sound(300.0, 150.0, 0.15, decay_rate=12.0, vol=_SFX_VOL)
         _hit_player = _to_sound(wave)
         _hit_player.set_volume(_SFX_VOL)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to generate hit_player sound: %s", exc)
 
     # ---- potion — 0.2 s, chime: C5 (523 Hz) + E5 (659 Hz), bell envelope
     try:
@@ -148,8 +196,8 @@ def init() -> None:
         wave = (np.clip(wave, -1.0, 1.0) * 32767).astype(np.int16)
         _potion = _to_sound(wave)
         _potion.set_volume(_SFX_VOL)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to generate potion sound: %s", exc)
 
     # ---- dialogue — 0.08 s, 440 Hz square-ish bleep (odd harmonics) -----
     try:
@@ -162,8 +210,8 @@ def init() -> None:
         wave = (np.clip(wave * env, -1.0, 1.0) * 32767).astype(np.int16)
         _dialogue = _to_sound(wave)
         _dialogue.set_volume(_SFX_VOL)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to generate dialogue sound: %s", exc)
 
     # ---- level_up — 0.4 s ascending arpeggio: C5(523)+E5(659)+G5(784) ----
     try:
@@ -180,8 +228,9 @@ def init() -> None:
         wave = (np.clip(wave, -1.0, 1.0) * 32767).astype(np.int16)
         _level_up_sound = _to_sound(wave)
         _level_up_sound.set_volume(_SFX_VOL)
-    except Exception:
+    except Exception as exc:
         _level_up_sound = None
+        logger.debug("Failed to generate level_up sound: %s", exc)
 
     # ---- town drone — 2 s loop, 110 Hz + 220 Hz gentle blend -----------
     try:
@@ -195,8 +244,8 @@ def init() -> None:
         wave  = (wave * 32767).astype(np.int16)
         _town_drone = _to_sound(wave)
         _town_drone.set_volume(_MUSIC_VOL)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to generate town music: %s", exc)
 
     # ---- dungeon drone — 2 s loop, 80 Hz + 160 Hz darker ---------------
     try:
@@ -210,99 +259,66 @@ def init() -> None:
         wave  = (wave * 32767).astype(np.int16)
         _dungeon_drone = _to_sound(wave)
         _dungeon_drone.set_volume(_MUSIC_VOL)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to generate dungeon music: %s", exc)
 
     # Reserve channel 0 exclusively for ambient music
     try:
         pygame.mixer.set_reserved(1)
         _music_channel = pygame.mixer.Channel(0)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Failed to reserve music channel: %s", exc)
 
 
 # ---- Sound-effect play functions -------------------------------------
 
 def play_swing() -> None:
     """Short swoosh on player attack."""
-    if _swing:
-        try:
-            _swing.play()
-        except Exception:
-            pass
+    _play(_swing)
 
 
 def play_hit_enemy() -> None:
     """Punchy thud when an enemy takes damage."""
-    if _hit_enemy:
-        try:
-            _hit_enemy.play()
-        except Exception:
-            pass
+    _play(_hit_enemy)
 
 
 def play_hit_player() -> None:
     """Hurt sound when the player takes damage."""
-    if _hit_player:
-        try:
-            _hit_player.play()
-        except Exception:
-            pass
+    _play(_hit_player)
 
 
 def play_potion() -> None:
     """Chime when a health potion is collected."""
-    if _potion:
-        try:
-            _potion.play()
-        except Exception:
-            pass
+    _play(_potion)
 
 
 def play_dialogue() -> None:
     """Short bleep when dialogue advances."""
-    if _dialogue:
-        try:
-            _dialogue.play()
-        except Exception:
-            pass
+    _play(_dialogue)
 
 
 def play_level_up() -> None:
     """Ascending arpeggio chime on player level-up."""
-    if _level_up_sound:
-        try:
-            _level_up_sound.play()
-        except Exception:
-            pass
+    _play(_level_up_sound)
 
 
 # ---- Music control ---------------------------------------------------
 
 def play_music_town() -> None:
     """Start (or restart) the town ambient drone loop."""
-    if _music_channel and _town_drone:
-        try:
-            _music_channel.stop()
-            _music_channel.play(_town_drone, loops=-1)
-        except Exception:
-            pass
+    _play_music(_town_drone)
 
 
 def play_music_dungeon() -> None:
     """Start (or restart) the dungeon ambient drone loop."""
-    if _music_channel and _dungeon_drone:
-        try:
-            _music_channel.stop()
-            _music_channel.play(_dungeon_drone, loops=-1)
-        except Exception:
-            pass
+    _play_music(_dungeon_drone)
 
 
 def stop_music() -> None:
     """Stop ambient music playback."""
-    if _music_channel:
-        try:
-            _music_channel.stop()
-        except Exception:
-            pass
+    if _music_channel is None or not pygame.mixer.get_init():
+        return
+    try:
+        _music_channel.stop()
+    except pygame.error as exc:
+        logger.debug("Stopping music failed: %s", exc)

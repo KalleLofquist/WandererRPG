@@ -12,10 +12,9 @@
 
 from settings import (
     TILE_SIZE, MAP_WIDTH, MAP_HEIGHT,
-    TILE_EXIT,
+    TILE_FLOOR, TILE_WALL, TILE_EXIT,
     MAP_ID_TOWN, MAP_ID_DUNGEON,
 )
-from tilemap import TILE_FLOOR, TILE_WALL
 
 
 # ------------------------------------------------------------------ #
@@ -205,7 +204,7 @@ def build_dungeon_map() -> dict:
     spawn_row = 2 +  9 // 2   # row 6
     player_spawn = (spawn_col * TILE_SIZE, spawn_row * TILE_SIZE)
 
-    # Enemy spawns — 6 enemies in rooms 2-5 (use dungeon stats in main.py)
+    # Enemy spawns — 6 enemies in rooms 2-5 (use dungeon stats in world.py)
     enemy_spawns = [
         # Room 2 — two patrollers
         (20 * TILE_SIZE,  4 * TILE_SIZE, (19,  3), (27,  9)),

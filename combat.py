@@ -28,9 +28,7 @@ def resolve_combat(player, enemies, camera, particle_manager, quest=None, curren
         for enemy in enemies:
             if attack_rect.colliderect(enemy.rect):
                 # Only damage each enemy once per swing
-                enemy_id = id(enemy)
-                if enemy_id not in player._hit_this_swing:
-                    player._hit_this_swing.add(enemy_id)
+                if player.try_mark_hit(enemy):
                     enemy.take_damage(player.attack_damage)
                     # Juice: Shake and particles on hit
                     camera.trigger_shake(4, 10)
@@ -52,11 +50,13 @@ def resolve_combat(player, enemies, camera, particle_manager, quest=None, curren
     # --- Enemies attacking player ---
     for enemy in enemies:
         if not enemy.is_dead and enemy.can_attack_player(player.hitbox):
-            enemy.do_attack()
-            player.take_damage(enemy.damage)
-            # Juice: Heavy shake on player damage
-            camera.trigger_shake(8, 15)
-            # Knockback: push player away from enemy centre
-            player.apply_knockback(enemy.rect.centerx, enemy.rect.centery)
+            # Only consume the enemy's attack (and apply hit feedback) when
+            # damage actually lands; hits absorbed by i-frames do nothing.
+            if player.take_damage(enemy.damage):
+                enemy.do_attack()
+                # Juice: Heavy shake on player damage
+                camera.trigger_shake(8, 15)
+                # Knockback: push player away from enemy centre
+                player.apply_knockback(enemy.rect.centerx, enemy.rect.centery)
 
     return newly_dead

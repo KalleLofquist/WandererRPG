@@ -17,16 +17,30 @@ class DungeonClearQuest:
         self.kills_current  = 0
 
     def accept(self):
-        """Transition INACTIVE → ACTIVE."""
+        """
+        Transition INACTIVE → ACTIVE.
+
+        If the kill target was already met (kills earned before accepting),
+        the quest immediately transitions to COMPLETE so the reward stays
+        reachable.
+        """
         if self.state == STATE_INACTIVE:
             self.state = STATE_ACTIVE
+            if self.kills_current >= self.kills_needed:
+                self.state = STATE_COMPLETE
 
     def on_enemy_killed(self):
-        """Call when a dungeon enemy dies. Transitions to COMPLETE when target reached."""
-        if self.state != STATE_ACTIVE:
+        """
+        Call when a dungeon enemy dies.
+
+        Kills count while INACTIVE or ACTIVE (pre-accept kills are never
+        wasted); COMPLETE/REWARDED ignore further kills. Only transitions
+        to COMPLETE when the quest is ACTIVE and the target is reached.
+        """
+        if self.state not in (STATE_INACTIVE, STATE_ACTIVE):
             return
         self.kills_current = min(self.kills_current + 1, self.kills_needed)
-        if self.kills_current >= self.kills_needed:
+        if self.state == STATE_ACTIVE and self.kills_current >= self.kills_needed:
             self.state = STATE_COMPLETE
 
     def collect_reward(self, player):

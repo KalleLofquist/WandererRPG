@@ -26,10 +26,8 @@ class Particle:
         screen_x = self.x - camera_offset[0]
         screen_y = self.y - camera_offset[1]
         
-        # Fade color based on age
-        alpha = 255 * (1.0 - self.age / self.lifetime)
         # Pygame draw.rect doesn't support alpha directly without a surface,
-        # so we'll just shrink the particle or use a simple color fade.
+        # so shrink the particle as it ages instead.
         size = max(1, int(4 * (1.0 - self.age / self.lifetime)))
         pygame.draw.rect(screen, self.color, (screen_x, screen_y, size, size))
 

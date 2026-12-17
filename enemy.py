@@ -2,8 +2,9 @@
 
 import math
 import pygame
+import sounds
 from settings import (
-    TILE_SIZE, PLAYER_SIZE,
+    TILE_SIZE,
     ENEMY_MAX_HP, ENEMY_SPEED, ENEMY_DAMAGE,
     ENEMY_DETECT_RADIUS, ENEMY_LOSE_RADIUS,
     ENEMY_ATTACK_RANGE, ENEMY_ATTACK_COOLDOWN,
@@ -50,7 +51,6 @@ class Enemy:
         damage: int    = None,
         xp_value: int  = None,
     ):
-        # ... (existing init code) ...
         self._x: float = float(x)
         self._y: float = float(y)
         self._direction: int = self.DOWN
@@ -226,29 +226,31 @@ class Enemy:
     #  Public API — combat                                                 #
     # ------------------------------------------------------------------ #
 
+    def get_attack_rect(self) -> pygame.Rect:
+        """
+        Return the world-space Rect of the enemy's frontal attack hitbox.
+
+        Mirrors Player.get_attack_rect(): the hitbox extends
+        ENEMY_ATTACK_RANGE pixels in front of the facing direction.
+        """
+        r = self.rect
+        if self._direction == self.RIGHT:
+            return pygame.Rect(r.right, r.top, ENEMY_ATTACK_RANGE, ENEMY_SIZE)
+        elif self._direction == self.LEFT:
+            return pygame.Rect(r.left - ENEMY_ATTACK_RANGE, r.top, ENEMY_ATTACK_RANGE, ENEMY_SIZE)
+        elif self._direction == self.UP:
+            return pygame.Rect(r.left, r.top - ENEMY_ATTACK_RANGE, ENEMY_SIZE, ENEMY_ATTACK_RANGE)
+        else:  # DOWN
+            return pygame.Rect(r.left, r.bottom, ENEMY_SIZE, ENEMY_ATTACK_RANGE)
+
     def can_attack_player(self, player_rect: pygame.Rect) -> bool:
         """
-        Return True if the player is within the enemy's frontal attack range 
+        Return True if the player is within the enemy's frontal attack range
         and the cooldown has expired.
         """
         if self.attack_cooldown_timer != 0:
             return False
-
-        # Create a directional attack rect similar to the player's
-        r = self.rect
-        reach = 20 # Reduced reach for fairness
-        thickness = ENEMY_SIZE
-
-        if self._direction == self.RIGHT:
-            atk_rect = pygame.Rect(r.right, r.top, reach, thickness)
-        elif self._direction == self.LEFT:
-            atk_rect = pygame.Rect(r.left - reach, r.top, reach, thickness)
-        elif self._direction == self.UP:
-            atk_rect = pygame.Rect(r.left, r.top - reach, thickness, reach)
-        else: # DOWN
-            atk_rect = pygame.Rect(r.left, r.bottom, thickness, reach)
-
-        return atk_rect.colliderect(player_rect)
+        return self.get_attack_rect().colliderect(player_rect)
 
     def do_attack(self):
         """Register an attack — resets the cooldown timer and triggers visual."""
@@ -259,12 +261,7 @@ class Enemy:
         """Reduce HP (floored at 0) and trigger the white-flash effect."""
         self.hp = max(0, self.hp - amount)
         self._hit_flash_timer = ENEMY_HIT_FLASH_FRAMES
-        # Play hit SFX (lazy import avoids circular dependency at module load)
-        try:
-            import sounds
-            sounds.play_hit_enemy()
-        except Exception:
-            pass
+        sounds.play_hit_enemy()
 
     def apply_knockback(self, from_x: float, from_y: float):
         """Apply knockback away from (from_x, from_y)."""
@@ -298,20 +295,8 @@ class Enemy:
 
         # --- Attack strike visual ---
         if self.attack_visual_timer > 0:
-            # Draw a small red rectangle in the direction of the attack
-            reach = 20
-            thickness = ENEMY_SIZE
-            r = self.rect
-            if self._direction == self.RIGHT:
-                strike_rect = pygame.Rect(r.right, r.top, reach, thickness)
-            elif self._direction == self.LEFT:
-                strike_rect = pygame.Rect(r.left - reach, r.top, reach, thickness)
-            elif self._direction == self.UP:
-                strike_rect = pygame.Rect(r.left, r.top - reach, thickness, reach)
-            else: # DOWN
-                strike_rect = pygame.Rect(r.left, r.bottom, thickness, reach)
-            
-            strike_screen_rect = camera.apply(strike_rect)
+            # Draw a red rectangle over the attack hitbox
+            strike_screen_rect = camera.apply(self.get_attack_rect())
             pygame.draw.rect(surface, (255, 0, 0), strike_screen_rect)
 
         # HP bar — only visible when the enemy has taken damage

@@ -2,30 +2,37 @@
 
 import math
 import pygame
+import sounds
 from settings import (
     TILE_SIZE, PLAYER_SIZE,
     NPC_COLOR, NPC_INDICATOR_COLOR, NPC_INTERACT_RADIUS,
     NPC_PANEL_WIDTH, NPC_PANEL_HEIGHT, NPC_PANEL_PADDING,
-    SCREEN_WIDTH, SCREEN_HEIGHT,
+    SCREEN_HEIGHT,
     DIALOGUE_BG_COLOR, DIALOGUE_TEXT_COLOR, DIALOGUE_BORDER_COLOR,
+    DUNGEON_KILL_QUEST_TARGET,
 )
 from quest import STATE_INACTIVE, STATE_ACTIVE, STATE_COMPLETE, STATE_REWARDED
 
-# ---- Module-level font cache (created lazily on first use) ------------
+# ---- Module-level UI cache (created lazily after pygame.init()) --------
 _font_name = None   # size-18 for NPC name
 _font_body = None   # size-16 for dialogue lines
 _font_hint = None   # size-14 for the hint text
 _npc_indicator_surf = None
+_panel_surf = None
 _npc_border_color = tuple(max(0, c - 40) for c in NPC_COLOR)
 
+
 def _get_fonts():
-    global _font_name, _font_body, _font_hint, _npc_indicator_surf
+    """Create fonts, the '!' indicator and the dialogue panel on first use."""
+    global _font_name, _font_body, _font_hint, _npc_indicator_surf, _panel_surf
     if _font_name is None:
         _font_name = pygame.font.SysFont('arial', 18, bold=True)
         _font_body = pygame.font.SysFont('arial', 16)
         _font_hint = pygame.font.SysFont('arial', 14)
         # Render the indicator "!" once and cache it
         _npc_indicator_surf = _font_name.render('!', True, NPC_INDICATOR_COLOR)
+        # Pre-allocate the dialogue panel surface (needs pygame initialised)
+        _panel_surf = pygame.Surface((_PANEL_WIDTH, _PANEL_HEIGHT), pygame.SRCALPHA)
     return _font_name, _font_body, _font_hint
 
 
@@ -54,9 +61,6 @@ _PANEL_HEIGHT  = NPC_PANEL_HEIGHT
 _PANEL_Y       = SCREEN_HEIGHT - _PANEL_HEIGHT - 10
 _PANEL_PADDING = NPC_PANEL_PADDING
 _PANEL_WIDTH   = NPC_PANEL_WIDTH
-
-# ---- Pre-allocated dialogue panel surface ---
-_panel_surf = pygame.Surface((_PANEL_WIDTH, _PANEL_HEIGHT), pygame.SRCALPHA)
 
 
 class NPC:
@@ -114,10 +118,11 @@ class NPC:
         """Return the appropriate dialogue list based on current quest state."""
         q = getattr(self, '_quest', None)
         if q is None or q.state == STATE_INACTIVE:
+            kills_needed = q.kills_needed if q is not None else DUNGEON_KILL_QUEST_TARGET
             return [
                 "Welcome, wanderer. These lands grow dangerous.",
                 "Dark creatures stir beneath the old keep to the south.",
-                "Slay 4 of the beasts and return to me. I shall reward your bravery.",
+                f"Slay {kills_needed} of the beasts and return to me. I shall reward your bravery.",
             ]
         elif q.state == STATE_ACTIVE:
             return [
@@ -146,6 +151,22 @@ class NPC:
         """Refresh indicator visibility — call once per frame."""
         self._show_indicator = self.is_in_range(player_rect)
 
+    def _finish_conversation(self, player=None) -> None:
+        """
+        Apply end-of-dialogue quest effects.
+
+        INACTIVE → accept the quest; COMPLETE + player → collect the reward.
+        """
+        q = getattr(self, '_quest', None)
+        if q is None:
+            return
+        # Accept quest when closing the first (inactive) conversation
+        if q.state == STATE_INACTIVE:
+            q.accept()
+        # Collect reward when closing the 'complete' conversation
+        elif q.state == STATE_COMPLETE and player is not None:
+            q.collect_reward(player)
+
     def interact(self, player=None) -> None:
         """
         Called when the player presses E near this NPC.
@@ -157,13 +178,7 @@ class NPC:
         Args:
             player: Player instance — required to grant the quest reward.
         """
-        try:
-            import sounds
-            sounds.play_dialogue()
-        except Exception:
-            pass
-
-        q = getattr(self, '_quest', None)
+        sounds.play_dialogue()
 
         if not self.is_talking:
             # Opening conversation: rebuild lines based on current quest state
@@ -175,16 +190,26 @@ class NPC:
             if self._line_index >= len(self._dialogue_lines):
                 self._line_index = 0
                 self.is_talking  = False
-                # Accept quest when closing the first (inactive) conversation
-                if q is not None and q.state == STATE_INACTIVE:
-                    q.accept()
-                # Collect reward when closing the 'complete' conversation
-                elif q is not None and q.state == STATE_COMPLETE and player is not None:
-                    q.collect_reward(player)
+                self._finish_conversation(player)
 
-    def close_dialogue(self) -> None:
-        """Close the dialogue box immediately (Q key)."""
+    def close_dialogue(self, player=None) -> None:
+        """
+        Close the dialogue box immediately (Q key).
+
+        Closing on the last dialogue page applies the same end-of-dialogue
+        quest effects as advancing past the last line with E; closing early
+        just dismisses the dialogue without changing quest state.
+
+        Args:
+            player: Player instance — required to grant the quest reward.
+        """
+        if not self.is_talking:
+            return
+        on_last_page = self._line_index >= len(self._dialogue_lines) - 1
         self.is_talking = False
+        self._line_index = 0
+        if on_last_page:
+            self._finish_conversation(player)
 
     # ------------------------------------------------------------------ #
     #  Rendering                                                           #

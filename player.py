@@ -2,8 +2,9 @@
 
 import math
 import pygame
+import sounds
 from settings import (
-    PLAYER_SPEED, PLAYER_SIZE, PLAYER_COLOR, TILE_SIZE,
+    PLAYER_SPEED, PLAYER_SIZE, PLAYER_COLOR,
     PLAYER_MAX_HP, PLAYER_ATTACK_DAMAGE, PLAYER_ATTACK_RANGE,
     PLAYER_ATTACK_DURATION, PLAYER_ATTACK_COOLDOWN,
     PLAYER_INVINCIBILITY_FRAMES,
@@ -19,7 +20,11 @@ from collision import corners_clear
 _ARROW_COLOR = tuple(max(0, c - 60) for c in PLAYER_COLOR)
 
 # Semi-transparent yellow for the attack hitbox preview
-_ATTACK_HITBOX_COLOR = (255, 230, 50, 120)   # RGBA — drawn on a temp surface
+_ATTACK_HITBOX_COLOR = (255, 230, 50, 120)   # RGBA — drawn on a pre-allocated surface
+
+# Normalisation factor applied to each axis of a diagonal input vector so
+# that all 8 movement directions travel at exactly PLAYER_SPEED px/frame.
+_DIAGONAL_FACTOR = 1.0 / math.sqrt(2)
 
 
 class Player:
@@ -75,6 +80,12 @@ class Player:
             pygame.SRCALPHA,
         )
         self._attack_surface.fill(_ATTACK_HITBOX_COLOR)
+        # Vertical attacks swap the hitbox dimensions, so keep a matching surface.
+        self._attack_surface_vertical = pygame.Surface(
+            (PLAYER_SIZE, PLAYER_ATTACK_RANGE),
+            pygame.SRCALPHA,
+        )
+        self._attack_surface_vertical.fill(_ATTACK_HITBOX_COLOR)
         self._glow_surface = pygame.Surface(
             (PLAYER_SIZE + 8, PLAYER_SIZE + 8),
             pygame.SRCALPHA,
@@ -161,6 +172,17 @@ class Player:
             self.knockback_vx *= PLAYER_KNOCKBACK_FRICTION
             self.knockback_vy *= PLAYER_KNOCKBACK_FRICTION
 
+    def teleport(self, x: float, y: float) -> None:
+        """
+        Move the player instantly to (x, y) and clear any knockback velocity.
+
+        HP, XP, facing and all timers are intentionally left untouched.
+        """
+        self._x = float(x)
+        self._y = float(y)
+        self.knockback_vx = 0.0
+        self.knockback_vy = 0.0
+
     def try_attack(self):
         """
         Begin an attack swing if the cooldown has expired.
@@ -172,21 +194,29 @@ class Player:
             self.attack_timer          = PLAYER_ATTACK_DURATION
             self.attack_cooldown_timer = PLAYER_ATTACK_COOLDOWN
             self._hit_this_swing       = set()  # reset for new swing
-            try:
-                import sounds
-                sounds.play_swing()
-            except Exception:
-                pass
+            sounds.play_swing()
+
+    def try_mark_hit(self, enemy) -> bool:
+        """
+        Record *enemy* as hit during the current swing.
+
+        Returns True if this is the first hit on the enemy this swing,
+        False if it was already hit (so damage is applied only once).
+        """
+        enemy_id = id(enemy)
+        if enemy_id in self._hit_this_swing:
+            return False
+        self._hit_this_swing.add(enemy_id)
+        return True
 
     def get_attack_rect(self) -> pygame.Rect:
         """
         Return the world-space Rect of the current attack hitbox.
 
-        The hitbox is consistent in size regardless of direction.
+        The hitbox extends PLAYER_ATTACK_RANGE from the facing edge with
+        PLAYER_SIZE thickness, so its width/height swap for vertical attacks.
         """
         r = self.rect
-        # Use a consistent width/height for the hitbox
-        # We use PLAYER_ATTACK_RANGE for the 'reach' and PLAYER_SIZE for the 'thickness'
         if self._direction == self.RIGHT:
             return pygame.Rect(r.right, r.top, PLAYER_ATTACK_RANGE, PLAYER_SIZE)
         elif self._direction == self.LEFT:
@@ -196,19 +226,23 @@ class Player:
         else:  # DOWN
             return pygame.Rect(r.left, r.bottom, PLAYER_SIZE, PLAYER_ATTACK_RANGE)
 
-    def take_damage(self, amount: int):
+    def take_damage(self, amount: int) -> bool:
         """
         Reduce HP by amount (floored at 0) unless currently invincible.
-        Grants PLAYER_INVINCIBILITY_FRAMES of invincibility on hit.
+
+        Grants PLAYER_INVINCIBILITY_FRAMES of invincibility and plays the
+        hurt sound only when real damage is applied. No side effects occur
+        while dead, for non-positive amounts, or during i-frames.
+
+        Returns:
+            True if HP was reduced, False otherwise.
         """
-        if self.invincibility_timer == 0:
-            self.hp = max(0, self.hp - amount)
-            self.invincibility_timer = PLAYER_INVINCIBILITY_FRAMES
-            try:
-                import sounds
-                sounds.play_hit_player()
-            except Exception:
-                pass
+        if self.hp <= 0 or amount <= 0 or self.invincibility_timer > 0:
+            return False
+        self.hp = max(0, self.hp - amount)
+        self.invincibility_timer = PLAYER_INVINCIBILITY_FRAMES
+        sounds.play_hit_player()
+        return True
 
     def apply_knockback(self, from_x: float, from_y: float):
         """Apply knockback away from (from_x, from_y)."""
@@ -239,11 +273,7 @@ class Player:
             PLAYER_BASE_XP_PER_LEVEL * (PLAYER_XP_SCALE ** (self.level - 1))
         )
         self.level_up_flash_timer = LEVEL_UP_FLASH_DURATION
-        try:
-            import sounds
-            sounds.play_level_up()
-        except Exception:
-            pass
+        sounds.play_level_up()
 
     # ------------------------------------------------------------------ #
     #  Public API                                                          #
@@ -252,9 +282,9 @@ class Player:
     def handle_input(self, keys, tilemap):
         """
         Read WASD / arrow keys and move the player if the destination is clear.
-        Space / F triggers an attack.
 
         Also ticks timers and applies knockback — call once per frame.
+        Attacks are triggered separately by Game (Space / F via try_attack()).
         """
         self.update_timers(tilemap)
 
@@ -262,16 +292,23 @@ class Player:
         dy = 0
 
         if keys[pygame.K_LEFT]  or keys[pygame.K_a]:
-            dx = -PLAYER_SPEED
+            dx = -1
         elif keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-            dx =  PLAYER_SPEED
+            dx =  1
 
         if keys[pygame.K_UP]   or keys[pygame.K_w]:
-            dy = -PLAYER_SPEED
+            dy = -1
         elif keys[pygame.K_DOWN]  or keys[pygame.K_s]:
-            dy =  PLAYER_SPEED
+            dy =  1
 
-        # Update facing direction (last pressed direction wins)
+        # Normalise diagonal input so all 8 directions move at PLAYER_SPEED
+        if dx != 0 and dy != 0:
+            dx *= _DIAGONAL_FACTOR
+            dy *= _DIAGONAL_FACTOR
+        dx *= PLAYER_SPEED
+        dy *= PLAYER_SPEED
+
+        # Update facing direction (horizontal beats vertical; unchanged on no input)
         if dx > 0:
             self._direction = self.RIGHT
         elif dx < 0:
@@ -312,10 +349,12 @@ class Player:
         if self.is_attacking:
             atk_world_rect  = self.get_attack_rect()
             atk_screen_rect = camera.apply(atk_world_rect)
-            # Create a surface matching the actual hitbox size for the preview
-            preview_surf = pygame.Surface((atk_world_rect.width, atk_world_rect.height), pygame.SRCALPHA)
-            preview_surf.fill(_ATTACK_HITBOX_COLOR)
-            surface.blit(preview_surf, (atk_screen_rect.x, atk_screen_rect.y))
+            # Reuse the pre-allocated surface matching this orientation
+            if self._direction in (self.UP, self.DOWN):
+                preview_surf = self._attack_surface_vertical
+            else:
+                preview_surf = self._attack_surface
+            surface.blit(preview_surf, atk_screen_rect.topleft)
 
         # Main body
         pygame.draw.rect(surface, PLAYER_COLOR, screen_rect)
