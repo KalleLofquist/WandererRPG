@@ -8,15 +8,26 @@ Started as a learning project, grown phase by phase.
 ## Quick Start
 
 ```bash
+pip install -r requirements.txt
 python main.py
+```
+
+Dev setup (tests + linter):
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+ruff check .
 ```
 
 Controls:
 - **WASD / Arrow keys** — move
-- **Space / F** — attack
-- **E** — interact with NPC (advance dialogue)
-- **Q** — close dialogue
-- **ESC** — quit
+- **Space / F** — attack (ignored while dialogue is open)
+- **E** — interact with NPC (start / advance dialogue)
+- **Q** — close dialogue (on the last page, also finishes quest dialogue)
+- **P** — pause / resume (during play)
+- **R** — restart (game-over screen only)
+- **ESC** — quit immediately
 
 ---
 
@@ -26,59 +37,109 @@ Controls:
 |------|---------|---------|
 | Python | 3.14.3 | Language |
 | pygame-ce | 2.5.8 | Game loop, rendering, input, audio |
-| numpy | latest | Procedural sound generation (graceful fallback if absent) |
+| numpy | 2.5.3 | Procedural sound generation (graceful fallback if absent) |
+| pytest | dev | Test suite (`tests/`) |
+| ruff | dev | Linting (`E4`, `E7`, `E9`, `F` rules) |
 
 > **Note:** Standard `pygame` has no Python 3.14 wheel — always use `pygame-ce`.
-> Install: `pip install pygame-ce`
+> Install: `pip install -r requirements.txt` (runtime) or `pip install -r requirements-dev.txt` (dev).
 
 ---
 
 ## Project Structure
 
 ```
-Game/
-├── main.py       # Entry point, game loop, map transitions, wiring
-├── settings.py   # ALL constants live here — tweak numbers here first
-├── maps.py       # Map grid definitions for Town and Dungeon
-├── tilemap.py    # TileMap class — renders tiles, wall queries, theme switching
-├── camera.py     # Camera — follows player, clamps to map edges
-├── player.py     # Player — movement, collision, combat, HP, rendering
-├── enemy.py      # Enemy — patrol/chase AI, combat, rendering
-├── combat.py     # resolve_combat() — hit detection between player and enemies
-├── npc.py        # NPC — proximity interaction, dialogue box rendering
-├── item.py       # Item base class + HealthPotion
-├── hud.py        # draw_hud() — HP bar in screen space
-├── sounds.py     # Procedurally generated SFX + ambient music
-└── AGENT.md      # This file
+WandererRPG/
+├── main.py          # Thin entry point: mixer pre_init → pygame.init() → sounds.init() → Game.run()
+├── game.py          # Game class — main loop, states, event handling, rendering, restart, fades
+├── world.py         # World + MapState — builds maps once, caches them, handles map entry/music
+├── settings.py      # ALL constants live here — tweak numbers here first
+├── maps.py          # Map grid/spawn definitions for Town and Dungeon
+├── tilemap.py       # TileMap — pre-rendered surface, wall queries, TOWN_THEME / DUNGEON_THEME
+├── camera.py        # Camera — follows player, clamps to map edges, screen shake
+├── collision.py     # corners_clear() — shared four-corner tile collision helper
+├── player.py        # Player — movement, combat, HP, XP/leveling, knockback, rendering
+├── enemy.py         # Enemy — patrol/chase AI, attack rect, combat, rendering
+├── combat.py        # resolve_combat() — per-frame combat resolution
+├── npc.py           # NPC — proximity interaction, dialogue, quest wiring
+├── quest.py         # DungeonClearQuest state machine
+├── item.py          # Item base class + HealthPotion
+├── particles.py     # Particle + ParticleManager — hit/kill/pickup bursts
+├── hud.py           # draw_hud() + GameOverOverlay + PauseOverlay — screen-space UI
+├── sounds.py        # Procedurally generated SFX + ambient music, safe no-op playback
+├── tests/           # Pytest test suite
+├── requirements.txt
+├── requirements-dev.txt
+├── pyproject.toml   # pytest + ruff configuration
+├── LICENSE          # MIT
+└── AGENT.md         # This file
 ```
 
 ---
 
 ## Architecture Overview
 
-### Game Loop (`main.py`)
+### Entry point (`main.py`)
+
+`main.py` is intentionally thin:
+
 ```
-pre_init mixer → pygame.init() → sounds.init()
-→ load_map() → main loop:
-    events (quit / ESC / E-interact / Q-close / attack)
-    → player.handle_input()   [also ticks timers]
-    → enemy.update() × N
-    → resolve_combat()
-    → item pickup check
-    → exit tile check → do_fade() + load_map()
-    → draw: tilemap → items → enemies → NPCs → player → HUD → dialogue
-    → display.flip() → clock.tick(FPS)
+pygame.mixer.pre_init(44100, -16, 1, 512)
+→ pygame.init()
+→ sounds.init()                  # generate procedural audio assets
+→ screen = pygame.display.set_mode(...)
+→ clock  = pygame.time.Clock()
+→ Game(screen, clock).run()
+→ pygame.quit()
 ```
 
-### Key Functions in `main.py`
-- `load_map(map_id, player)` — builds all world objects for a map ID, switches music/theme, returns `(tilemap, enemies, npcs, items, camera, exit_tiles)`. **Player HP is preserved across calls.**
-- `do_fade(screen, clock, fade_in, duration_frames)` — animates a black overlay for map transitions.
+All game logic lives in `game.py`, `world.py`, and the entity modules — there is no `load_map()` or module-level game state in `main.py`.
+
+### `Game` class (`game.py`)
+
+Owns all runtime state and the main loop. Constructible headlessly after `pygame.init()` + a display surface (useful for tests).
+
+**States** (constants in `settings.py`):
+| State | Constant | Behaviour |
+|-------|----------|-----------|
+| Playing | `GAME_STATE_PLAYING` | Full simulation + input + transitions |
+| Paused | `GAME_STATE_PAUSED` | `update()` does nothing; world drawn with `PauseOverlay` (dimmed "PAUSED") |
+| Game over | `GAME_STATE_GAME_OVER` | `update()` does nothing; `GameOverOverlay` drawn on top; `R` restarts |
+
+**Key attributes:** `screen`, `clock`, `game_state`, `current_map_id`, `player`, `quest`, `world`, `map_state` (current `MapState`), `particle_manager`, `overlay` (`GameOverOverlay`), `pause_overlay` (`PauseOverlay`), `frame_counter`, `transition_cooldown`, `running`.
+
+**Methods:**
+- `handle_event(event)` — `QUIT`/`ESC` set `running = False`; `R` in game over calls `_restart()`; `P` toggles playing ↔ paused; while playing, `E` interacts/advances, `Q` closes dialogue, `Space`/`F` starts a swing (only when no dialogue is open).
+- `update()` — dispatches on `game_state`: only playing calls `_update_playing()`.
+- `_update_playing()` — updates NPC indicators and returns if any NPC `is_talking` (see **Dialogue freeze**); otherwise `player.handle_input(keys, tilemap)` (ticks timers + moves), `camera.update`, `particle_manager.update()`, NPC indicator updates, `enemy.update()` for each enemy, `resolve_combat(...)` (removes newly dead enemies), item pickup checks, death check → `GAME_STATE_GAME_OVER`, then exit-tile check.
+- `_handle_exit_transition(exit_tile)` — renders old frame + flips → `do_fade(fade_in=False, 30)` → sets `current_map_id` to `exit_tile['target']` → `world.enter(...)` → renders new frame + flips → `do_fade(fade_in=True, 30)` → sets `transition_cooldown = 90` (~1.5 s at 60 FPS).
+- `_restart()` — creates fresh `Player`, `DungeonClearQuest`, `World`, `ParticleManager`; resets `game_state = PLAYING`, `current_map_id = MAP_ID_TOWN`, `transition_cooldown = 0`, `frame_counter = 0`; enters town (which primes the camera); renders the new-town frame with `_render_map_frame()` + `pygame.display.flip()` **before** `do_fade(fade_in=True, duration_frames=20)` so the fade-in reveals the new world rather than the game-over overlay.
+- `_render_world(screen, tilemap, items, enemies, npcs, player, camera, frame_counter, quest=None, particles=None)` — draws tilemap → items → enemies → NPCs → particles → player → HUD. Does not flip.
+- `_render_map_frame()` — renders the current `map_state` + player + HUD to the screen.
+- `draw()` — world frame → dialogue box (if any) → `GameOverOverlay` (if game over) → `PauseOverlay` (if paused).
+- `do_fade(fade_in=True, duration_frames=30)` — delegates to the module-level `do_fade(screen, clock, ...)`.
+- `run()` — loop: pump events → `update()` → `draw()` → `pygame.display.flip()` → `clock.tick(FPS)` → `frame_counter += 1` → update window caption `WandererRPG — {map_id.title()} — FPS: {fps:.0f}`.
+
+**`do_fade(screen, clock, fade_in=True, duration_frames=30)`** (module-level in `game.py`) — blocking black-overlay fade (`fade_in=False`: 0→255, `fade_in=True`: 255→0). `duration_frames` is clamped to at least 1. Pumps events while fading and exits the process on `QUIT` or `ESC`.
+
+**Dialogue freeze (modal dialogue):** while any NPC on the current map has `is_talking == True`, `_update_playing()` only refreshes NPC indicators and returns. Player movement/timers (`handle_input`), enemies, combat, item pickup, exit checks and particles are all skipped; attack `KEYDOWN` events are ignored. E/Q dialogue events, pause, draw and ESC still work.
+
+### World & MapState (`world.py`)
+
+- `MapState` (dataclass): `map_id`, `tilemap`, `enemies`, `npcs`, `items`, `camera`, `exit_tiles`, `player_spawn`.
+- `World(quest)` holds the quest reference and `_maps: dict[str, MapState]`.
+- `World.enter(map_id, player) -> MapState`:
+  - **First visit:** `_build_map(map_id)` builds the map — picks `build_town_map()`/`build_dungeon_map()`, selects `TOWN_THEME`/`DUNGEON_THEME`, passes dungeon enemy overrides (`DUNGEON_ENEMY_HP/DAMAGE/SPEED/XP_VALUE`; town uses enemy defaults), constructs `TileMap`, `Enemy`s, `NPC`s (wired to the quest via `_wire_quest()` — attaches `npc.set_quest(quest)` to the Elder), items via `_item_from_spawn()`, and `Camera` sized to `map_width/height * TILE_SIZE`. The result is cached in `_maps`.
+  - **Every visit (cached or new):** repositions the player with `Player.teleport(*player_spawn)` (HP/XP/timers preserved), calls `camera.snap_to(player.rect)` so the camera is immediately correct on first frames/revisits (no lerp lag during fade-in), and switches ambient music (`play_music_dungeon` / `play_music_town`).
+  - **Revisits** reuse the cached `MapState` unchanged: dead enemies stay removed, enemy HP/positions persist, consumed potions stay gone, NPC state/quest wiring is kept.
+  - `_build_map` only accepts known IDs (`MAP_ID_TOWN`, `MAP_ID_DUNGEON`) and raises `ValueError` for anything else.
+  - A restart creates a brand-new `World` (and quest/player), so all map state resets.
 
 ---
 
 ## Tile System
 
-Tile type constants (defined in `settings.py`, exported from `tilemap.py`):
+Tile type constants live in `settings.py` (`maps.py` imports them from there):
 
 | Value | Constant | Behaviour |
 |-------|----------|-----------|
@@ -86,9 +147,11 @@ Tile type constants (defined in `settings.py`, exported from `tilemap.py`):
 | `1` | `TILE_WALL` | Solid — blocks movement |
 | `2` | `TILE_EXIT` | Walkable — triggers map transition |
 
-- `TileMap.is_wall(tx, ty)` — returns `True` for walls **and** out-of-bounds coords.
-- `TileMap.get_tile(tx, ty)` — returns the raw tile int (safe, returns TILE_WALL if OOB).
-- **Dungeon theming:** call `tilemap.set_dungeon_theme()` / `set_town_theme()` to switch the colors used in `draw()` without changing tile data.
+- `TileMap(grid, theme=TOWN_THEME)` — each instance owns its theme (`self.theme`). No module-level theme globals and no `set_*_theme()` functions.
+- Themes: immutable `Theme` dataclass (`wall_color`, `floor_color`) in `tilemap.py`; `TOWN_THEME` and `DUNGEON_THEME` are built from `WALL_COLOR`/`FLOOR_COLOR` and `DUNGEON_WALL_COLOR`/`DUNGEON_FLOOR_COLOR`. Border shades are derived from the theme (`wall - 20`, `floor - 15`; exit tiles are brighter: `floor + 25` fill, `floor + 40` border).
+- **Pre-rendering:** `TileMap.__init__` renders the entire grid once onto an internal `pygame.Surface` (using `.convert()` only when `pygame.display.get_surface()` exists, so headless tests work). `draw(surface, camera_offset)` blits only the visible clipped region of that surface at the camera offset (including screen-shake offsets).
+- `TileMap.is_wall(tx, ty)` — returns `True` for walls **and** out-of-bounds coords (TILE_EXIT is walkable → `False`).
+- `TileMap.get_tile(tx, ty)` — returns the raw tile int (returns `TILE_WALL` if OOB).
 
 ---
 
@@ -101,12 +164,14 @@ Each builder returns a dict:
     'player_spawn': (px, py),               # world-pixel coords
     'enemy_spawns': [(x, y, p_start, p_end), ...],
     'npc_spawns':   [(tile_col, tile_row, name, [lines]), ...],
-    'item_spawns':  [(tile_col, tile_row, 'potion'), ...],
+    'item_spawns':  [(tile_col, tile_row, 'health_potion'), ...],
     'exit_tiles':   [{'col': c, 'row': r, 'target': map_id}, ...],
     'map_width':    int,   # tiles
     'map_height':   int,   # tiles
 }
 ```
+
+`World._build_map()` selects the tile theme and enemy stats by `map_id` (dungeon vs. town defaults) — map builders themselves are theme-agnostic.
 
 ### Town layout (50×38 tiles)
 ```
@@ -117,7 +182,8 @@ Room D (6-20, 18-33)  ←→  Room E (28-44, 18-33)
 - Player spawns in Room A
 - Elder NPC at tile (5, 4) — Room A
 - Exit to Dungeon at tile (13, 34) — bottom of Room D
-- Potions in Rooms A and B
+- Health potions in Rooms A (10, 4) and B (22, 5)
+- 5 enemies patrolling Rooms B–E and the D↔E corridor (town stats)
 
 ### Dungeon layout (50×38 tiles)
 ```
@@ -127,8 +193,8 @@ Room4 (4-20, 16-28)  →  Room5 (24-46, 18-34)
 ```
 - Player spawns in Room 1 (entry)
 - Exit back to Town at tile (8, 3) — top of Room 1
-- 6 enemies across Rooms 2–5
-- Potions in Rooms 3 and 5
+- 6 enemies across Rooms 2–5 (dungeon stats)
+- Health potions in Rooms 3 (40, 8) and 5 (36, 28)
 
 ---
 
@@ -137,19 +203,37 @@ Room4 (4-20, 16-28)  →  Room5 (24-46, 18-34)
 ### Key state
 | Attribute | Type | Purpose |
 |-----------|------|---------|
-| `_x`, `_y` | float | World-pixel position (sub-pixel precision) |
+| `_x`, `_y` | float | World-pixel position (sub-pixel precision; use `teleport()` from outside) |
 | `hp`, `max_hp` | int | Health |
 | `is_attacking` | bool | True while swing hitbox is active |
 | `attack_timer` | int | Frames remaining in swing |
 | `attack_cooldown_timer` | int | Frames until next attack allowed |
 | `invincibility_timer` | int | Frames of post-hit immunity |
 | `_direction` | int | Facing: RIGHT=0, DOWN=1, LEFT=2, UP=3 |
+| `level`, `xp`, `xp_to_next_level` | int | Leveling progression |
+| `attack_damage` | int | Grows with level (`PLAYER_ATTACK_PER_LEVEL`) |
+| `level_up_flash_timer` | int | Frames of level-up glow ring |
+| `knockback_vx`, `knockback_vy` | float | Knockback velocity (decayed by `PLAYER_KNOCKBACK_FRICTION`) |
+| `_hit_this_swing` | set | Enemy IDs already hit during the current swing (private; use `try_mark_hit`) |
 
-### Collision pattern
-Four-corner sampling: checks all 4 corners of the bounding box at the projected position. Each axis tested independently for wall-sliding.
+### Movement & collision
+- `handle_input(keys, tilemap)` ticks timers (`update_timers`, including knockback) and reads WASD/arrows. The input vector is normalised: when both axes are active each is scaled by `1/√2`, so all 8 directions move at exactly `PLAYER_SPEED` px/frame.
+- Facing updates only when there is directional input; horizontal input takes priority over vertical (`RIGHT`/`LEFT` checked before `UP`/`DOWN`).
+- Four-corner sampling via `collision.corners_clear()`; each axis tested independently for wall-sliding.
+- `rect` is the visual `PLAYER_SIZE` square; `hitbox` is the smaller centred `PLAYER_HITBOX_SIZE` square used for taking damage.
 
-### Attack hitbox
-`get_attack_rect()` returns a `pygame.Rect` projected from the player's facing edge, `PLAYER_ATTACK_RANGE` deep and `PLAYER_SIZE` wide.
+### Combat API
+- `try_attack()` — starts a swing if `attack_cooldown_timer == 0`; sets `is_attacking`, `attack_timer`, `attack_cooldown_timer`, resets the per-swing hit set, and plays the swing sound.
+- `get_attack_rect()` — `pygame.Rect` projected from the facing edge, `PLAYER_ATTACK_RANGE` deep and `PLAYER_SIZE` thick.
+- `try_mark_hit(enemy) -> bool` — returns `True` and records `id(enemy)` if not yet hit during this swing; `False` if already hit. `try_attack()` resets tracking for a new swing.
+- `take_damage(amount) -> bool` — returns `False` with no side effects when `hp <= 0`, `amount <= 0`, or `invincibility_timer > 0`; otherwise reduces HP (floored at 0), grants `PLAYER_INVINCIBILITY_FRAMES`, plays the hurt sound, and returns `True`.
+- `apply_knockback(from_x, from_y)` — pushes away from the source point at `PLAYER_KNOCKBACK_FORCE`.
+- `teleport(x, y)` — sets float position and clears knockback velocity; HP/XP/timers/facing untouched (used by `World.enter`).
+- `add_xp(amount)` / `_level_up()` — chain-levels while `xp >= xp_to_next_level`; each level adds `PLAYER_HP_PER_LEVEL` max HP (and heals the same amount, capped), `PLAYER_ATTACK_PER_LEVEL` damage, grows the next threshold by `PLAYER_XP_SCALE ** (level - 1)`, triggers the glow flash, and plays the level-up sound.
+
+### Rendering
+- `draw()` skips frames for the invincibility flash (`invincibility_timer % 6 < 3`), then draws the attack preview, body, facing arrow, and optional level-up glow ring.
+- Attack preview reuses pre-allocated surfaces (no per-frame `Surface` allocation): `_attack_surface` (`PLAYER_ATTACK_RANGE × PLAYER_SIZE`) for horizontal swings and `_attack_surface_vertical` (`PLAYER_SIZE × PLAYER_ATTACK_RANGE`) for up/down swings.
 
 ---
 
@@ -157,28 +241,36 @@ Four-corner sampling: checks all 4 corners of the bounding box at the projected 
 
 ### Constructor
 ```python
-Enemy(x, y, patrol_start, patrol_end, hp=None, speed=None, damage=None)
+Enemy(x, y, patrol_start, patrol_end, hp=None, speed=None, damage=None, xp_value=None)
 ```
 - `patrol_start` / `patrol_end` — `(tile_col, tile_row)` tuples
-- Override hp/speed/damage for dungeon variants (uses `DUNGEON_ENEMY_*` constants)
+- Override `hp`/`speed`/`damage`/`xp_value` per instance (`World` passes `DUNGEON_ENEMY_*` for dungeon enemies; town enemies use the `ENEMY_*` defaults)
 
 ### State machine
 ```
 PATROL ──(dist ≤ ENEMY_DETECT_RADIUS)──→ CHASE
 CHASE  ──(dist > ENEMY_LOSE_RADIUS)────→ PATROL
 ```
-Hysteresis prevents flickering. Patrol switches waypoint on arrival (<4px) or when stuck.
+Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WAYPOINT_ARRIVE_DIST`) or when stuck.
+
+### Combat API
+- `get_attack_rect() -> pygame.Rect` — directional frontal hitbox using `ENEMY_ATTACK_RANGE` (20 px) and `ENEMY_SIZE` (mirrors `Player.get_attack_rect()`).
+- `can_attack_player(player_rect)` — `False` while `attack_cooldown_timer != 0`; otherwise `get_attack_rect().colliderect(player_rect)`.
+- `do_attack()` — sets `attack_cooldown_timer = ENEMY_ATTACK_COOLDOWN` and `attack_visual_timer = 10`.
+- `draw()` — body (white flash while hit), red strike rectangle using `get_attack_rect()` while `attack_visual_timer > 0`, HP bar when damaged, facing arrow.
+- `take_damage(amount)` / `apply_knockback(from_x, from_y)` — damage + hit flash + hit sound / knockback with `ENEMY_KNOCKBACK_*`.
 
 ---
 
 ## Combat (`combat.py`)
 
-`resolve_combat(player, enemies) → list[Enemy]`
+`resolve_combat(player, enemies, camera, particle_manager, quest=None, current_map_id=None) -> list[Enemy]`
 
 Each frame:
-1. If `player.is_attacking`: check `player.get_attack_rect()` vs each `enemy.rect`
-2. For each enemy: check `enemy.can_attack_player(player.rect)` — inflated rect + cooldown
-3. Returns list of newly-dead enemies (caller removes them from the list)
+1. **Player attacking enemies:** if `player.is_attacking`, check `player.get_attack_rect()` against each `enemy.rect`. On overlap, `player.try_mark_hit(enemy)` ensures each enemy is hit at most once per swing. On a new hit: `enemy.take_damage(player.attack_damage)`, camera shake `(4, 10)`, white particle burst, `enemy.apply_knockback(player_centre)`. Newly dead enemies are collected.
+2. **Death rewards:** for each newly dead enemy, grant `enemy.xp_value` via `player.add_xp()`, emit a red death burst, and — only when `current_map_id == MAP_ID_DUNGEON` — call `quest.on_enemy_killed()` (if quest provided).
+3. **Enemies attacking the player:** for each living enemy where `enemy.can_attack_player(player.hitbox)` is `True`, call `player.take_damage(enemy.damage)`. Only if that returns `True` (damage landed) does the enemy call `enemy.do_attack()` (spending its cooldown), shake the camera `(8, 15)`, and apply knockback to the player. Hits absorbed by i-frames do **not** consume the enemy's cooldown or trigger shake/knockback.
+4. Returns the list of newly-dead enemies; the caller removes them from the active enemy list (and thus from the cached `MapState`).
 
 Enemy damage uses `enemy.damage` (per-instance), not the global constant — so dungeon enemies hit harder.
 
@@ -191,12 +283,29 @@ NPC(tile_col, tile_row, name, dialogue_lines)
 ```
 
 - `npc.update(player_rect)` — call each frame to update the "!" indicator
-- `npc.interact()` — advances dialogue, plays bleep sound
-- `npc.close_dialogue()` — hides dialogue box
+- `npc.set_quest(quest)` — wire a `DungeonClearQuest` so dialogue adapts to quest state
+- `npc.interact(player=None)` — opens dialogue at page 0 (rebuilding lines via `_get_dynamic_lines()`), advances pages, and when advancing past the last line closes and calls `_finish_conversation(player)`. Plays the dialogue bleep.
+- `npc._finish_conversation(player=None)` — end-of-dialogue quest effects: `INACTIVE → quest.accept()`; `COMPLETE` with a player → `quest.collect_reward(player)`.
+- `npc.close_dialogue(player=None)` — closes immediately; if closed while on the **last** dialogue page (`_line_index >= len(lines) - 1`) it calls `_finish_conversation(player)`, otherwise it just closes without changing quest state. No-op if not talking.
+- `npc.is_in_range(player_rect)` — centre distance ≤ `NPC_INTERACT_RADIUS`
 - `npc.draw(surface, camera)` — draws body + indicator
-- `npc.draw_dialogue(surface)` — draws bottom-screen dialogue panel (screen space)
+- `npc.draw_dialogue(surface)` — draws the bottom-screen dialogue panel (screen space) with `[ E ] Next/Close | [ Q ] Close` hint
 
-Dialogue panel: full-width, 120px tall, anchored to bottom of screen. Shows name, current line, and `[E] Next | [Q] Close` hint.
+Dynamic dialogue (`_get_dynamic_lines`) branches on quest state: inactive/welcome, active progress (`kills_current`/`kills_needed`), complete, rewarded. The inactive line's target count uses an f-string with `quest.kills_needed` (falls back to `DUNGEON_KILL_QUEST_TARGET` if no quest is wired).
+
+UI assets (fonts, "!" indicator surface, `_panel_surf`) are created lazily on first use inside `_get_fonts()` after `pygame.init()` — importing `npc.py` creates no surfaces. Dialogue panel: `NPC_PANEL_WIDTH = SCREEN_WIDTH - 24`, `NPC_PANEL_HEIGHT = 130`, `NPC_PANEL_PADDING = 12`.
+
+---
+
+## Quest (`quest.py`)
+
+`DungeonClearQuest` — kill-quest state machine with states `inactive`, `active`, `complete`, `rewarded` (`STATE_*` constants).
+
+- `accept()` — `inactive → active`; if `kills_current >= kills_needed` at accept time it transitions straight to `complete`, so kills earned before accepting are never wasted and the reward stays reachable
+- `on_enemy_killed()` — counts kills while `inactive` **or** `active` (pre-accept dungeon kills count toward progress, capped at `kills_needed`); only transitions to `complete` when the state is `active` and the target is reached; ignored while `complete`/`rewarded`
+- `collect_reward(player)` — only while `complete`: grants **150 XP** and a **full heal**, then transitions to `rewarded`
+- Properties: `is_active`, `is_complete`, `is_rewarded`, `description` (HUD quest text; `''` while inactive, progress text while active, COMPLETE message when done)
+- `kills_needed = DUNGEON_KILL_QUEST_TARGET` (4)
 
 ---
 
@@ -208,8 +317,27 @@ HealthPotion(tile_col, tile_row)
 
 - 16×16px pulsing green square
 - `item.draw(surface, camera, frame_counter)` — pass the frame counter for pulse animation
-- `item.on_pickup(player)` — heals `min(POTION_HEAL_AMOUNT, max_hp - hp)`, plays sound, returns `True` (remove from list)
-- Pickup: check `player.rect.colliderect(item.rect)` each frame, iterate a copy of the list
+- `item.on_pickup(player)` — heals `min(POTION_HEAL_AMOUNT, max_hp - hp)`, plays the potion sound, returns `True` (remove from list). Returns `False` and stays on the ground at full HP.
+- Pickup: check `player.rect.colliderect(item.rect)` each frame, iterate a copy of the list; on pickup emit a green particle burst and remove the item from `map_state.items`
+- Item types are constructed in `world._item_from_spawn()`
+
+---
+
+## Particles (`particles.py`)
+
+- `Particle(x, y, color)` — random velocity, 20–40 frame lifetime, shrinks as it ages.
+- `ParticleManager` — `emit(x, y, color, count=10)`, `update()` (advances and drops expired particles), `draw(screen, camera)`.
+- Emitted for enemy hits (white), enemy deaths (red), and potion pickups (green). Not updated during pause, game over, or modal dialogue.
+
+---
+
+## Camera (`camera.py`)
+
+- `Camera(map_width_px, map_height_px)` — tracks `offset_x`, `offset_y`, lerps toward player centre (`lerp_factor = 0.1`), clamps to map bounds.
+- `update(player_rect)` — moves toward the player, clamps, and updates shake offsets (`shake_duration` decrements; random offsets ±`shake_intensity`). Used during normal play.
+- `snap_to(player_rect)` — jumps straight to the clamped target offset and clears shake state; used by `World.enter()` on first visits and cached revisits.
+- `trigger_shake(intensity, duration)` — start a screen shake.
+- `apply(rect)` — world → screen rect including shake; `offset` property returns `(offset_x + shake_x, offset_y + shake_y)` for tilemap/particles.
 
 ---
 
@@ -219,32 +347,36 @@ All sounds are generated procedurally from numpy sine waves at runtime. No audio
 
 ### API
 ```python
-sounds.init()              # call once after pygame.init()
-sounds.play_swing()        # player attack
-sounds.play_hit_enemy()    # enemy takes damage
-sounds.play_hit_player()   # player takes damage
-sounds.play_potion()       # potion picked up
-sounds.play_dialogue()     # NPC dialogue opens
-sounds.play_music_town()   # start looping town ambient drone
-sounds.play_music_dungeon()# start looping dungeon ambient drone
-sounds.stop_music()        # stop ambient
+sounds.init()               # call once after pygame.init(); early-returns if numpy or mixer unavailable
+sounds.play_swing()         # player attack
+sounds.play_hit_enemy()     # enemy takes damage
+sounds.play_hit_player()    # player takes damage
+sounds.play_potion()        # potion picked up
+sounds.play_dialogue()      # NPC dialogue
+sounds.play_level_up()      # player level-up
+sounds.play_music_town()    # start looping town ambient drone
+sounds.play_music_dungeon() # start looping dungeon ambient drone
+sounds.stop_music()         # stop ambient
 ```
 
-Gracefully degrades to no-ops if numpy is not installed.
+### Playback semantics
+- `_play(sound)` — internal helper used by all SFX wrappers: no-op if `sound is None` or `not pygame.mixer.get_init()`; otherwise calls `sound.play()` and catches `pygame.error`, logging at debug level (`logging.getLogger(__name__)`).
+- `_play_music(sound)` — same safety for the reserved looping music channel (stops previous track, plays with `loops=-1`).
+- `init()` returns early (with a debug log) when numpy is unavailable **or** the mixer is not initialised; individual asset generation failures are logged at debug level instead of silent `pass` blocks.
+- All gameplay modules (`player.py`, `enemy.py`, `npc.py`, `item.py`, `world.py`) import `sounds` at top level (no circular import — `sounds` depends only on `pygame`, `numpy`, `logging`) and call `sounds.play_*()` directly. Everything degrades to a silent no-op when audio is unavailable.
 
 ### Adding a new sound
-1. Add a numpy waveform generator function in `sounds.py`
-2. Store the result as a `pygame.Sound` in `init()`
-3. Add a `play_*()` function
-4. Call it from the relevant class using a lazy import: `import sounds; sounds.play_*()`
+1. Add the waveform generation in `init()`, assign a `pygame.Sound` (via `_to_sound`) to a module global, set its volume
+2. Add a `play_*()` wrapper calling `_play(_your_sound)`
+3. Call `sounds.play_your_sound()` from the relevant module (top-level `import sounds`)
 
 ---
 
 ## HUD (`hud.py`)
 
-`draw_hud(surface, player)` — call last in the draw step (screen space).
-
-Renders a health bar in the top-left corner. Font is cached at module level after first call.
+- `draw_hud(surface, player, quest=None)` — call last in the world draw step (screen space). Renders the `Lv.X` label, health bar with `hp / max_hp` text, XP bar, and (when `quest` is provided with a non-empty `description`) the quest tracker. Fonts are cached lazily on first call.
+- `GameOverOverlay` — built once in `Game.__init__` after `pygame.init()`: semi-transparent red full-screen surface, `YOU DIED` title, and `[ R ] Restart   |   [ ESC ] Quit` hint. `overlay.draw(surface)` blits everything; no module-level game-over globals.
+- `PauseOverlay` — built once in `Game.__init__`: dim surface (`PAUSE_DIM_COLOR`), cached font (`PAUSE_FONT_SIZE`), and centred `PAUSED` text (`PAUSE_TEXT_COLOR`). `pause_overlay.draw(surface)` blits the pause state.
 
 ---
 
@@ -256,13 +388,19 @@ All magic numbers live here. Key groups:
 |-------|-----------|
 | Screen | `SCREEN_WIDTH`, `SCREEN_HEIGHT`, `FPS` |
 | Tiles | `TILE_SIZE`, `MAP_WIDTH`, `MAP_HEIGHT`, `TILE_FLOOR`, `TILE_WALL`, `TILE_EXIT` |
-| Player | `PLAYER_SPEED`, `PLAYER_SIZE`, `PLAYER_MAX_HP`, `PLAYER_ATTACK_*`, `PLAYER_INVINCIBILITY_FRAMES` |
-| Enemy (town) | `ENEMY_MAX_HP`, `ENEMY_DAMAGE`, `ENEMY_SPEED`, `ENEMY_DETECT_RADIUS`, `ENEMY_LOSE_RADIUS`, `ENEMY_ATTACK_*` |
-| Enemy (dungeon) | `DUNGEON_ENEMY_HP`, `DUNGEON_ENEMY_DAMAGE`, `DUNGEON_ENEMY_SPEED` |
-| NPC | `NPC_INTERACT_RADIUS`, `NPC_COLOR`, `NPC_INDICATOR_COLOR` |
-| Items | `POTION_HEAL_AMOUNT`, `POTION_COLOR`, `POTION_PULSE_FRAMES` |
+| Player | `PLAYER_SPEED`, `PLAYER_SIZE`, `PLAYER_HITBOX_SIZE`, `PLAYER_MAX_HP`, `PLAYER_ATTACK_DAMAGE`, `PLAYER_ATTACK_RANGE`, `PLAYER_ATTACK_DURATION`, `PLAYER_ATTACK_COOLDOWN`, `PLAYER_INVINCIBILITY_FRAMES` |
+| Enemy (town) | `ENEMY_SIZE`, `ENEMY_MAX_HP`, `ENEMY_DAMAGE`, `ENEMY_SPEED`, `ENEMY_DETECT_RADIUS`, `ENEMY_LOSE_RADIUS`, `ENEMY_ATTACK_RANGE`, `ENEMY_ATTACK_COOLDOWN`, `ENEMY_HIT_FLASH_FRAMES`, `ENEMY_WAYPOINT_ARRIVE_DIST`, `ENEMY_XP_VALUE` |
+| Enemy (dungeon) | `DUNGEON_ENEMY_HP`, `DUNGEON_ENEMY_DAMAGE`, `DUNGEON_ENEMY_SPEED`, `DUNGEON_ENEMY_XP_VALUE` |
+| NPC | `NPC_INTERACT_RADIUS`, `NPC_COLOR`, `NPC_INDICATOR_COLOR`, `NPC_PANEL_WIDTH`, `NPC_PANEL_HEIGHT`, `NPC_PANEL_PADDING` |
+| Items | `ITEM_SIZE`, `POTION_HEAL_AMOUNT`, `POTION_COLOR`, `POTION_PULSE_FRAMES` |
 | Maps | `MAP_ID_TOWN`, `MAP_ID_DUNGEON` |
-| Colors | `WALL_COLOR`, `FLOOR_COLOR`, `PLAYER_COLOR`, `ENEMY_COLOR`, `DUNGEON_WALL_COLOR`, `DUNGEON_FLOOR_COLOR`, `DIALOGUE_*`, `HUD_*` |
+| Colors | `WHITE`, `BLACK`, `WALL_COLOR`, `FLOOR_COLOR`, `PLAYER_COLOR`, `ENEMY_COLOR`, `ENEMY_HIT_COLOR`, `DUNGEON_WALL_COLOR`, `DUNGEON_FLOOR_COLOR`, `DIALOGUE_*`, `HUD_*` |
+| Knockback | `PLAYER_KNOCKBACK_FORCE`, `PLAYER_KNOCKBACK_FRICTION`, `ENEMY_KNOCKBACK_FORCE`, `ENEMY_KNOCKBACK_FRICTION` |
+| XP & leveling | `PLAYER_BASE_XP_PER_LEVEL`, `PLAYER_XP_SCALE`, `PLAYER_HP_PER_LEVEL`, `PLAYER_ATTACK_PER_LEVEL`, `LEVEL_UP_FLASH_DURATION` |
+| Quest | `DUNGEON_KILL_QUEST_TARGET` |
+| HUD layout | `HUD_X`, `HUD_Y`, `HUD_BAR_WIDTH`, `HUD_BAR_HEIGHT`, `HUD_LABEL_GAP`, `HUD_XP_HEIGHT`, `HUD_XP_GAP`, `HUD_QUEST_GAP`, `HUD_HP_BAR_COLOR`, `HUD_HP_BAR_BG_COLOR`, `HUD_HP_TEXT_COLOR`, `HUD_XP_BAR_COLOR`, `HUD_XP_BAR_BG_COLOR`, `HUD_LEVEL_UP_COLOR` |
+| Pause overlay | `PAUSE_FONT_SIZE`, `PAUSE_TEXT_COLOR`, `PAUSE_DIM_COLOR` |
+| Game states | `GAME_STATE_PLAYING`, `GAME_STATE_PAUSED`, `GAME_STATE_GAME_OVER` |
 
 ---
 
@@ -270,17 +408,20 @@ All magic numbers live here. Key groups:
 
 ### Add a new map
 1. Add a `MAP_ID_*` constant in `settings.py`
-2. Add a `build_*_map()` function in `maps.py` returning the standard dict
-3. Handle the new ID in `load_map()` in `main.py`
+2. Add a `build_*_map()` function in `maps.py` returning the standard dict, and add exit entries pointing to/from it
+3. Handle the new ID in `World._build_map()` in `world.py` (choose data builder, `TileMap` theme, and any enemy stat overrides)
 
 ### Add a new enemy type
-Pass overriding `hp`, `speed`, `damage` kwargs to `Enemy(...)`.
+Pass overriding `hp`, `speed`, `damage`, `xp_value` kwargs to `Enemy(...)`.
 
 ### Add a new item type
-Subclass `Item` in `item.py`, implement `draw()` and `on_pickup()`.
+Subclass `Item` in `item.py`, implement `draw()` and `on_pickup()`, and register the spawn string in `world._item_from_spawn()`.
 
 ### Add a new NPC
-Add an entry to `npc_spawns` in the relevant map builder in `maps.py`.
+Add an entry to `npc_spawns` in the relevant map builder in `maps.py`. `World` wires any NPC named `'Elder'` to the current quest via `_wire_quest()`; extend that helper for new quest NPCs.
+
+### Add a new theme
+Define a frozen `Theme` in `tilemap.py` and select it in `World._build_map()`.
 
 ### Add a new sound
 See the Sounds section above.
@@ -292,9 +433,9 @@ See the Sounds section above.
 | Phase | Status | Contents |
 |-------|--------|---------|
 | 1 | ✅ Done | Player, tilemap, camera, movement, collision |
-| 2 | ✅ Done | Action melee combat, patrol/chase enemies, health + HUD |
-| 3 | ✅ Done | NPC + dialogue, health potions, second map (Dungeon), procedural sounds |
-| 4 | 🔜 Next | Quests, inventory, more story |
+| 2 | ✅ Done | Action melee combat, patrol/chase enemies, health + HUD, hitboxes/i-frames |
+| 3 | ✅ Done | NPC + dialogue, health potions, second map (Dungeon), map transitions, procedural sounds |
+| 4 | ✅ Done | XP/leveling, DungeonClearQuest + Elder reward flow, knockback, particles, screen shake, game over/restart, pause, dialogue freeze, tests + ruff/CI tooling |
 
 ---
 
@@ -303,3 +444,11 @@ See the Sounds section above.
 - Repo: https://github.com/KalleLofquist/WandererRPG
 - Branch: `main`
 - Commit after each completed phase or significant feature
+- CI: `.github/workflows/ci.yml` runs on pushes/PRs — installs dev requirements, then runs `ruff check .` and `python -m pytest -q` with `SDL_VIDEODRIVER=dummy` and `SDL_AUDIODRIVER=dummy`
+- Local checks:
+  ```bash
+  pip install -r requirements-dev.txt
+  python -m pytest -q
+  ruff check .
+  ```
+- License: MIT (`LICENSE`)
