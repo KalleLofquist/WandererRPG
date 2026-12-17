@@ -8,6 +8,10 @@ __pycache__/
 venv/
 env/
 
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+
 # Distribution / packaging
 dist/
 build/

@@ -1,0 +1,236 @@
+# tests/test_combat.py — player/enemy combat resolution, XP and quest routing.
+
+import pytest
+
+from camera import Camera
+from combat import resolve_combat
+from enemy import Enemy
+from particles import ParticleManager
+from player import Player
+from quest import DungeonClearQuest, STATE_COMPLETE
+from settings import (
+    ENEMY_ATTACK_COOLDOWN,
+    ENEMY_DAMAGE,
+    ENEMY_MAX_HP,
+    MAP_ID_DUNGEON,
+    MAP_ID_TOWN,
+    PLAYER_ATTACK_DAMAGE,
+    PLAYER_KNOCKBACK_FORCE,
+    PLAYER_MAX_HP,
+)
+
+
+def _setup(player_pos=(100.0, 100.0), enemy_pos=(140.0, 102.0), enemy_hp=None, xp_value=None):
+    player = Player(*player_pos)
+    player._direction = Player.RIGHT
+    enemy = Enemy(enemy_pos[0], enemy_pos[1], (1, 1), (2, 2), hp=enemy_hp, xp_value=xp_value)
+    cam = Camera(2000, 2000)
+    pm = ParticleManager()
+    return player, enemy, cam, pm
+
+
+# --------------------------------------------------------------------------- #
+#  Player hitting enemies                                                     #
+# --------------------------------------------------------------------------- #
+
+
+def test_player_attack_hits_enemy_once_with_feedback():
+    player, enemy, cam, pm = _setup()
+    player.try_attack()
+
+    dead = resolve_combat(player, [enemy], cam, pm, quest=None, current_map_id=MAP_ID_TOWN)
+
+    assert dead == []
+    assert enemy.hp == ENEMY_MAX_HP - PLAYER_ATTACK_DAMAGE
+    assert cam.shake_duration == 10
+    assert cam.shake_intensity == 4
+    assert len(pm.particles) == 5
+    assert enemy.knockback_vx > 0  # pushed away from the player
+    assert player.hp == PLAYER_MAX_HP  # enemy did not reach the player
+
+
+def test_enemy_hit_only_once_per_swing():
+    player, enemy, cam, pm = _setup()
+    player.try_attack()
+
+    resolve_combat(player, [enemy], cam, pm)
+    hp_after_first = enemy.hp
+    resolve_combat(player, [enemy], cam, pm)
+    assert enemy.hp == hp_after_first == ENEMY_MAX_HP - PLAYER_ATTACK_DAMAGE
+
+
+def test_new_swing_can_hit_same_enemy_again():
+    player, enemy, cam, pm = _setup()
+    player.try_attack()
+    resolve_combat(player, [enemy], cam, pm)
+
+    player.attack_cooldown_timer = 0
+    player.try_attack()
+    resolve_combat(player, [enemy], cam, pm)
+    assert enemy.hp == ENEMY_MAX_HP - 2 * PLAYER_ATTACK_DAMAGE
+
+
+def test_player_attack_out_of_range_does_nothing():
+    player, enemy, cam, pm = _setup(enemy_pos=(180.0, 102.0))
+    player.try_attack()
+    resolve_combat(player, [enemy], cam, pm)
+    assert enemy.hp == ENEMY_MAX_HP
+    assert enemy.knockback_vx == 0.0
+    assert cam.shake_duration == 0
+    assert pm.particles == []
+
+
+def test_player_not_attacking_does_not_hit():
+    player, enemy, cam, pm = _setup()
+    resolve_combat(player, [enemy], cam, pm)
+    assert enemy.hp == ENEMY_MAX_HP
+
+
+# --------------------------------------------------------------------------- #
+#  Kills, XP and quest routing                                                #
+# --------------------------------------------------------------------------- #
+
+
+def test_kill_returns_enemy_grants_xp_and_bursts_particles():
+    player, enemy, cam, pm = _setup(enemy_hp=10, xp_value=35)
+    player.try_attack()
+
+    dead = resolve_combat(player, [enemy], cam, pm, quest=None, current_map_id=MAP_ID_TOWN)
+
+    assert dead == [enemy]
+    assert enemy.is_dead is True
+    assert player.xp == 35
+    # 5 hit particles + 20 death burst particles.
+    assert len(pm.particles) == 25
+
+
+def test_dungeon_kill_routes_to_active_quest():
+    quest = DungeonClearQuest()
+    quest.accept()
+    player, enemy, cam, pm = _setup(enemy_hp=10)
+
+    player.try_attack()
+    dead = resolve_combat(
+        player, [enemy], cam, pm, quest=quest, current_map_id=MAP_ID_DUNGEON
+    )
+    assert dead == [enemy]
+    assert quest.kills_current == 1
+
+
+def test_town_kill_does_not_advance_quest():
+    quest = DungeonClearQuest()
+    quest.accept()
+    player, enemy, cam, pm = _setup(enemy_hp=10)
+
+    player.try_attack()
+    resolve_combat(player, [enemy], cam, pm, quest=quest, current_map_id=MAP_ID_TOWN)
+    assert quest.kills_current == 0
+
+
+def test_dungeon_kills_complete_quest_after_target():
+    quest = DungeonClearQuest()
+    quest.accept()
+    for _ in range(quest.kills_needed):
+        player, enemy, cam, pm = _setup(enemy_hp=10)
+        player.try_attack()
+        resolve_combat(
+            player, [enemy], cam, pm, quest=quest, current_map_id=MAP_ID_DUNGEON
+        )
+    assert quest.state == STATE_COMPLETE
+
+
+def test_dungeon_kill_without_quest_is_safe():
+    player, enemy, cam, pm = _setup(enemy_hp=10)
+    player.try_attack()
+    dead = resolve_combat(
+        player, [enemy], cam, pm, quest=None, current_map_id=MAP_ID_DUNGEON
+    )
+    assert dead == [enemy]
+
+
+# --------------------------------------------------------------------------- #
+#  Enemy attacking the player (i-frame gating & cooldown)                     #
+# --------------------------------------------------------------------------- #
+
+
+def _enemy_attacking_player():
+    # Enemy at (100,100) facing DOWN: attack rect = (100, 132, 32, 30).
+    # Player at (100,135): hitbox (margin 6) = (106,141,16,16) -> overlaps.
+    player = Player(100.0, 135.0)
+    enemy = Enemy(100.0, 100.0, (1, 1), (2, 2))
+    enemy._direction = Enemy.DOWN
+    cam = Camera(2000, 2000)
+    pm = ParticleManager()
+    return player, enemy, cam, pm
+
+
+def test_iframes_gate_damage_shake_knockback_and_enemy_cooldown():
+    player, enemy, cam, pm = _enemy_attacking_player()
+    player.invincibility_timer = 10
+
+    resolve_combat(player, [enemy], cam, pm)
+
+    assert player.hp == PLAYER_MAX_HP
+    assert enemy.attack_cooldown_timer == 0       # cooldown stays unspent
+    assert cam.shake_duration == 0
+    assert player.knockback_vx == 0.0
+    assert player.knockback_vy == 0.0
+
+
+def test_enemy_hit_applies_damage_shake_knockback_and_cooldown():
+    player, enemy, cam, pm = _enemy_attacking_player()
+    player.invincibility_timer = 0
+
+    resolve_combat(player, [enemy], cam, pm)
+
+    assert player.hp == PLAYER_MAX_HP - ENEMY_DAMAGE
+    assert player.invincibility_timer > 0
+    assert enemy.attack_cooldown_timer == ENEMY_ATTACK_COOLDOWN
+    assert enemy.attack_visual_timer > 0
+    assert cam.shake_duration == 15
+    assert cam.shake_intensity == 8
+    # Pushed away from the enemy (enemy is above -> pushed down).
+    assert player.knockback_vy > 0
+    assert ((player.knockback_vx ** 2 + player.knockback_vy ** 2) ** 0.5) == pytest.approx(
+        PLAYER_KNOCKBACK_FORCE
+    )
+
+
+def test_enemy_on_cooldown_does_not_attack():
+    player, enemy, cam, pm = _enemy_attacking_player()
+    enemy.attack_cooldown_timer = 5
+
+    resolve_combat(player, [enemy], cam, pm)
+
+    assert player.hp == PLAYER_MAX_HP
+    assert cam.shake_duration == 0
+    assert enemy.attack_cooldown_timer == 5  # untouched until enemy.update ticks
+
+
+def test_dead_enemy_does_not_attack():
+    player, enemy, cam, pm = _enemy_attacking_player()
+    enemy.hp = 0
+
+    resolve_combat(player, [enemy], cam, pm)
+
+    assert player.hp == PLAYER_MAX_HP
+    assert cam.shake_duration == 0
+    assert enemy.attack_cooldown_timer == 0
+
+
+def test_enemy_attack_uses_player_hitbox_not_visual_rect():
+    # Enemy at (100,100) facing RIGHT: attack rect = (132,100,30,32).
+    # Player visual rect (105,100,28,28) overlaps that rect at x=132, but the
+    # centred 16x16 hitbox (111,106,16,16) does not.
+    player = Player(105.0, 100.0)
+    enemy = Enemy(100.0, 100.0, (1, 1), (2, 2))
+    enemy._direction = Enemy.RIGHT
+    cam = Camera(2000, 2000)
+    pm = ParticleManager()
+
+    assert enemy.get_attack_rect().colliderect(player.rect) is True
+    assert enemy.get_attack_rect().colliderect(player.hitbox) is False
+
+    resolve_combat(player, [enemy], cam, pm)
+    assert player.hp == PLAYER_MAX_HP
+    assert cam.shake_duration == 0
