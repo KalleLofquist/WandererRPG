@@ -74,6 +74,16 @@ def test_wall_tile_blocks():
     assert corners_clear(TILE_SIZE, 0, TILE_SIZE, tm) is True
 
 
+def test_fractional_negative_coordinates_floor_to_out_of_bounds_tile():
+    tm = _map([[TILE_FLOOR] * 3 for _ in range(3)])
+    # Values in (-1, 0) must belong to tile -1 (out of bounds / wall), not 0.
+    assert corners_clear(-0.5, 0, 10, tm) is False
+    assert corners_clear(0, -0.5, 10, tm) is False
+    assert corners_clear(-0.5, -0.5, 10, tm) is False
+    # Positive fractional coordinates still resolve to their containing tile.
+    assert corners_clear(0.5, 0.5, 10, tm) is True
+
+
 def test_line_of_sight_clear_across_open_floor_and_blocked_by_wall():
     open_tm = _map([[TILE_FLOOR] * 4 for _ in range(3)])
     assert line_of_sight_clear(16, 16, 3 * TILE_SIZE + 16, 16, open_tm) is True

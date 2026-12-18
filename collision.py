@@ -50,8 +50,8 @@ def corners_clear(x: float, y: float, size: int, tilemap) -> bool:
         (x + size - 1,  y + size - 1),
     ]
     for cx, cy in corners:
-        tile_x = int(cx) // TILE_SIZE
-        tile_y = int(cy) // TILE_SIZE
+        tile_x = math.floor(cx / TILE_SIZE)
+        tile_y = math.floor(cy / TILE_SIZE)
         if tilemap.is_wall(tile_x, tile_y):
             return False
     return True
