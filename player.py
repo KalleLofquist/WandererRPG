@@ -61,7 +61,7 @@ class Player:
         self.attack_timer: int    = 0        # frames remaining in the active swing
         self.attack_cooldown_timer: int = 0  # frames until next attack is allowed
         self.invincibility_timer: int   = 0  # frames of post-hit invincibility
-        self._hit_this_swing: set = set()    # tracks enemy IDs hit during current swing
+        self._hit_this_swing: set = set()    # enemies hit during the current swing
 
         # --- XP & leveling ---
         self.level: int               = 1
@@ -171,6 +171,13 @@ class Player:
                 self.knockback_vy = 0.0
             self.knockback_vx *= PLAYER_KNOCKBACK_FRICTION
             self.knockback_vy *= PLAYER_KNOCKBACK_FRICTION
+            if abs(self.knockback_vx) <= 0.5:
+                self.knockback_vx = 0.0
+            if abs(self.knockback_vy) <= 0.5:
+                self.knockback_vy = 0.0
+        else:
+            self.knockback_vx = 0.0
+            self.knockback_vy = 0.0
 
     def teleport(self, x: float, y: float) -> None:
         """
@@ -203,10 +210,9 @@ class Player:
         Returns True if this is the first hit on the enemy this swing,
         False if it was already hit (so damage is applied only once).
         """
-        enemy_id = id(enemy)
-        if enemy_id in self._hit_this_swing:
+        if enemy in self._hit_this_swing:
             return False
-        self._hit_this_swing.add(enemy_id)
+        self._hit_this_swing.add(enemy)
         return True
 
     def get_attack_rect(self) -> pygame.Rect:

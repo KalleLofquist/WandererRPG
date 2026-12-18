@@ -608,6 +608,31 @@ def test_do_fade_exits_on_quit_or_escape(monkeypatch, event):
     assert quit_calls == [True]
 
 
+def test_run_breaks_on_quit_before_updating_or_drawing(monkeypatch):
+    game = _new_game()
+    game.clock = FakeClock()
+    updates, draws, flips, captions = [], [], [], []
+
+    monkeypatch.setattr(
+        pygame.event, "get", lambda: [pygame.event.Event(pygame.QUIT)]
+    )
+    monkeypatch.setattr(game, "update", lambda: updates.append(True))
+    monkeypatch.setattr(game, "draw", lambda: draws.append(True))
+    monkeypatch.setattr(pygame.display, "flip", lambda: flips.append(True))
+    monkeypatch.setattr(
+        pygame.display, "set_caption", lambda text: captions.append(text)
+    )
+
+    game.run()
+
+    assert game.running is False
+    assert updates == []
+    assert draws == []
+    assert flips == []
+    assert captions == []
+    assert game.clock.ticks == 0
+
+
 def test_pause_overlay_draws_headlessly():
     overlay = PauseOverlay()
     surface = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))

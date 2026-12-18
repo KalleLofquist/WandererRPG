@@ -176,6 +176,13 @@ class Enemy:
                 self.knockback_vy = 0.0
             self.knockback_vx *= ENEMY_KNOCKBACK_FRICTION
             self.knockback_vy *= ENEMY_KNOCKBACK_FRICTION
+            if abs(self.knockback_vx) <= 0.5:
+                self.knockback_vx = 0.0
+            if abs(self.knockback_vy) <= 0.5:
+                self.knockback_vy = 0.0
+        else:
+            self.knockback_vx = 0.0
+            self.knockback_vy = 0.0
 
         # --- Distance to player ---
         px = player_rect.centerx

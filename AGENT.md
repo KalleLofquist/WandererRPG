@@ -118,7 +118,7 @@ Owns all runtime state and the main loop. Constructible headlessly after `pygame
 - `_render_map_frame()` — renders the current `map_state` + player + HUD to the screen.
 - `draw()` — world frame → dialogue box (if any) → `GameOverOverlay` (if game over) → `PauseOverlay` (if paused).
 - `do_fade(fade_in=True, duration_frames=30)` — delegates to the module-level `do_fade(screen, clock, ...)`.
-- `run()` — loop: pump events → `update()` → `draw()` → `pygame.display.flip()` → `clock.tick(FPS)` → `frame_counter += 1` → update window caption `WandererRPG — {map_id.title()} — FPS: {fps:.0f}`.
+- `run()` — loop: pump events → (break if `running` became `False`) → `update()` → `draw()` → `pygame.display.flip()` → `clock.tick(FPS)` → `frame_counter += 1` → update window caption `WandererRPG — {map_id.title()} — FPS: {fps:.0f}`.
 
 **`do_fade(screen, clock, fade_in=True, duration_frames=30)`** (module-level in `game.py`) — blocking black-overlay fade (`fade_in=False`: 0→255, `fade_in=True`: 255→0). `duration_frames` is clamped to at least 1. Pumps events while fading and exits the process on `QUIT` or `ESC`.
 
@@ -214,8 +214,8 @@ Room4 (4-20, 16-28)  →  Room5 (24-46, 18-34)
 | `level`, `xp`, `xp_to_next_level` | int | Leveling progression |
 | `attack_damage` | int | Grows with level (`PLAYER_ATTACK_PER_LEVEL`) |
 | `level_up_flash_timer` | int | Frames of level-up glow ring |
-| `knockback_vx`, `knockback_vy` | float | Knockback velocity (decayed by `PLAYER_KNOCKBACK_FRICTION`) |
-| `_hit_this_swing` | set | Enemy IDs already hit during the current swing (private; use `try_mark_hit`) |
+| `knockback_vx`, `knockback_vy` | float | Knockback velocity (decayed by `PLAYER_KNOCKBACK_FRICTION`, cleared at ≤ 0.5 px/frame) |
+| `_hit_this_swing` | set | Enemy objects already hit during the current swing (private; use `try_mark_hit`) |
 
 ### Movement & collision
 - `handle_input(keys, tilemap)` ticks timers (`update_timers`, including knockback) and reads WASD/arrows. The input vector is normalised: when both axes are active each is scaled by `1/√2`, so all 8 directions move at exactly `PLAYER_SPEED` px/frame.
@@ -226,7 +226,7 @@ Room4 (4-20, 16-28)  →  Room5 (24-46, 18-34)
 ### Combat API
 - `try_attack()` — starts a swing if `attack_cooldown_timer == 0`; sets `is_attacking`, `attack_timer`, `attack_cooldown_timer`, resets the per-swing hit set, and plays the swing sound.
 - `get_attack_rect()` — `pygame.Rect` projected from the facing edge, `PLAYER_ATTACK_RANGE` deep and `PLAYER_SIZE` thick.
-- `try_mark_hit(enemy) -> bool` — returns `True` and records `id(enemy)` if not yet hit during this swing; `False` if already hit. `try_attack()` resets tracking for a new swing.
+- `try_mark_hit(enemy) -> bool` — returns `True` and records the enemy object if not yet hit during this swing; `False` if already hit. `try_attack()` resets tracking for a new swing.
 - `take_damage(amount) -> bool` — returns `False` with no side effects when `hp <= 0`, `amount <= 0`, or `invincibility_timer > 0`; otherwise reduces HP (floored at 0), grants `PLAYER_INVINCIBILITY_FRAMES`, plays the hurt sound, and returns `True`.
 - `apply_knockback(from_x, from_y)` — pushes away from the source point at `PLAYER_KNOCKBACK_FORCE`.
 - `teleport(x, y)` — sets float position and clears knockback velocity; HP/XP/timers/facing untouched (used by `World.enter`).
@@ -259,7 +259,7 @@ Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WA
 - `can_attack_player(player_rect)` — `False` while `attack_cooldown_timer != 0`; otherwise `get_attack_rect().colliderect(player_rect)`.
 - `do_attack()` — sets `attack_cooldown_timer = ENEMY_ATTACK_COOLDOWN` and `attack_visual_timer = 10`.
 - `draw()` — body (white flash while hit), red strike rectangle using `get_attack_rect()` while `attack_visual_timer > 0`, HP bar when damaged, facing arrow.
-- `take_damage(amount)` / `apply_knockback(from_x, from_y)` — damage + hit flash + hit sound / knockback with `ENEMY_KNOCKBACK_*`.
+- `take_damage(amount)` / `apply_knockback(from_x, from_y)` — damage + hit flash + hit sound / knockback with `ENEMY_KNOCKBACK_*` (velocity cleared at ≤ 0.5 px/frame).
 
 ---
 

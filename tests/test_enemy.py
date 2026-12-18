@@ -377,6 +377,18 @@ def test_knockback_moves_enemy_and_applies_friction():
     assert e._y == pytest.approx(start_y)
 
 
+def test_knockback_below_threshold_is_ignored_and_cleared():
+    tm = _open_map()
+    e = Enemy(5 * TILE_SIZE, 5 * TILE_SIZE, (5, 5), (9, 5))
+    e.knockback_vx = 0.4
+    e.knockback_vy = 0.4
+
+    e.update(FAR_PLAYER, tm)
+
+    assert (e._x, e._y) == (5 * TILE_SIZE, 5 * TILE_SIZE)
+    assert (e.knockback_vx, e.knockback_vy) == (0.0, 0.0)
+
+
 def test_knockback_blocked_by_wall_zeroes_velocity():
     grid = [[TILE_WALL] * 5 for _ in range(5)]
     grid[2][2] = TILE_FLOOR

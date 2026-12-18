@@ -224,13 +224,25 @@ def test_knockback_stops_at_wall():
     assert p.knockback_vx == pytest.approx(0.0)
 
 
-def test_knockback_below_threshold_is_ignored():
+def test_knockback_below_threshold_is_ignored_and_cleared():
     tm = _open_map()
     p = Player(100.0, 100.0)
     p.knockback_vx = 0.4
     p.knockback_vy = 0.4
     p.update_timers(tm)
     assert (p._x, p._y) == (100.0, 100.0)
+    assert (p.knockback_vx, p.knockback_vy) == (0.0, 0.0)
+
+
+def test_knockback_zeroes_velocity_after_decaying_below_threshold():
+    tm = _open_map()
+    p = Player(100.0, 100.0)
+    p.knockback_vx = 0.6
+    p.knockback_vy = 0.0
+    p.update_timers(tm)
+    assert p._x == pytest.approx(100.6)
+    assert p.knockback_vx == 0.0
+    assert p.knockback_vy == 0.0
 
 
 def test_apply_knockback_from_same_point_pushes_down():

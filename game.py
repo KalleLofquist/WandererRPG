@@ -340,6 +340,8 @@ class Game:
             # ---- Events ---------------------------------------------
             for event in pygame.event.get():
                 self.handle_event(event)
+            if not self.running:
+                break
 
             # ---- Update ---------------------------------------------
             self.update()
