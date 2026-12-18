@@ -302,10 +302,10 @@ def test_dead_enemy_does_not_attack():
 
 
 def test_enemy_attack_uses_player_hitbox_not_visual_rect():
-    # Enemy at (100,100) facing RIGHT: attack rect = (132,100,30,32).
-    # Player visual rect (105,100,28,28) overlaps that rect at x=132, but the
-    # centred 16x16 hitbox (111,106,16,16) does not.
-    player = Player(105.0, 100.0)
+    # Enemy at (100,100) facing RIGHT: attack rect = (132,100,20,32).
+    # Player visual rect (150,127,28,28) overlaps that rect, but the centred
+    # 16x16 hitbox (156,133,16,16) does not (and the enemy body does not overlap).
+    player = Player(150.0, 127.0)
     enemy = Enemy(100.0, 100.0, (1, 1), (2, 2))
     enemy._direction = Enemy.RIGHT
     cam = Camera(2000, 2000)
@@ -313,7 +313,50 @@ def test_enemy_attack_uses_player_hitbox_not_visual_rect():
 
     assert enemy.get_attack_rect().colliderect(player.rect) is True
     assert enemy.get_attack_rect().colliderect(player.hitbox) is False
+    assert enemy.rect.colliderect(player.hitbox) is False
 
     resolve_combat(player, [enemy], cam, pm)
     assert player.hp == PLAYER_MAX_HP
     assert cam.shake_duration == 0
+
+
+def test_overlapping_enemy_can_still_attack_player():
+    # If the player walks into an enemy, sharing the same spot must not make
+    # the enemy harmless.
+    player = Player(100.0, 100.0)
+    enemy = Enemy(100.0, 100.0, (1, 1), (2, 2))
+    enemy._direction = Enemy.DOWN
+    cam = Camera(2000, 2000)
+    pm = ParticleManager()
+
+    assert enemy.rect.colliderect(player.hitbox) is True
+
+    resolve_combat(player, [enemy], cam, pm)
+    assert player.hp == PLAYER_MAX_HP - ENEMY_DAMAGE
+
+
+def test_stationary_player_takes_repeated_hits_until_dead():
+    tm = TileMap([[TILE_FLOOR] * 40 for _ in range(20)])
+    player = Player(400.0, 200.0)
+    enemy = Enemy(250.0, 200.0, (5, 5), (9, 5))
+    cam = Camera(2000, 2000)
+    pm = ParticleManager()
+
+    class NoKeys:
+        def __getitem__(self, key):
+            return False
+
+    hits = 0
+    previous_hp = player.hp
+    for _ in range(1500):
+        player.handle_input(NoKeys(), tm)
+        enemy.update(player.rect, tm)
+        resolve_combat(player, [enemy], cam, pm, tilemap=tm)
+        if player.hp < previous_hp:
+            hits += 1
+            previous_hp = player.hp
+        if player.is_dead:
+            break
+
+    assert player.is_dead is True
+    assert hits == PLAYER_MAX_HP // ENEMY_DAMAGE

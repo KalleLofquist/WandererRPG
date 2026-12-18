@@ -254,11 +254,11 @@ Enemy(x, y, patrol_start, patrol_end, hp=None, speed=None, damage=None, xp_value
 PATROL ──(dist ≤ ENEMY_DETECT_RADIUS and clear line of sight)──→ CHASE
 CHASE  ──(dist > ENEMY_LOSE_RADIUS or line of sight blocked)───→ PATROL
 ```
-Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WAYPOINT_ARRIVE_DIST`), when fully stuck, or when a move makes no progress toward the waypoint (e.g. wall-sliding). Line-of-sight uses `collision.line_of_sight_clear()`.
+Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WAYPOINT_ARRIVE_DIST`), when fully stuck, or when a move makes no progress toward the waypoint (e.g. wall-sliding). Line-of-sight uses `collision.line_of_sight_clear()`. While chasing, movement is blocked by the player's hitbox (`_do_chase` passes it as `avoid_rect` to `_move_toward`), so enemies stop beside the player instead of walking underneath them and remain in melee range. Movement can still be blocked by walls per axis, allowing wall-sliding.
 
 ### Combat API
 - `get_attack_rect() -> pygame.Rect` — directional frontal hitbox using `ENEMY_ATTACK_RANGE` (20 px) and `ENEMY_SIZE` (mirrors `Player.get_attack_rect()`).
-- `can_attack_player(player_rect)` — `False` while `attack_cooldown_timer != 0`; otherwise `get_attack_rect().colliderect(player_rect)`.
+- `can_attack_player(player_rect)` — `False` while `attack_cooldown_timer != 0`; otherwise `True` when the frontal attack rect overlaps `player_rect` **or** the enemy body overlaps `player_rect` (so an overlapping enemy can still hit).
 - `do_attack()` — sets `attack_cooldown_timer = ENEMY_ATTACK_COOLDOWN` and `attack_visual_timer = 10`.
 - `draw()` — body (white flash while hit), red strike rectangle using `get_attack_rect()` while `attack_visual_timer > 0`, HP bar when damaged, facing arrow.
 - `take_damage(amount)` / `apply_knockback(from_x, from_y)` — damage + hit flash + hit sound / knockback with `ENEMY_KNOCKBACK_*` (velocity cleared at ≤ 0.5 px/frame).
@@ -272,7 +272,7 @@ Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WA
 Each frame:
 1. **Player attacking enemies:** if `player.is_attacking`, check `player.get_attack_rect()` against each `enemy.rect` (enemies already dead are skipped, so rewards are never granted twice). When `tilemap` is provided, the hit is skipped if a wall blocks line of sight between the player and enemy centres. On overlap, `player.try_mark_hit(enemy)` ensures each enemy is hit at most once per swing. On a new hit: `enemy.take_damage(player.attack_damage)`, camera shake `(4, 10)`, white particle burst, `enemy.apply_knockback(player_centre)`. Newly dead enemies are collected.
 2. **Death rewards:** for each newly dead enemy, grant `enemy.xp_value` via `player.add_xp()`, emit a red death burst, and — only when `current_map_id == MAP_ID_DUNGEON` — call `quest.on_enemy_killed()` (if quest provided).
-3. **Enemies attacking the player:** for each living enemy where `enemy.can_attack_player(player.hitbox)` is `True` (and, when `tilemap` is provided, line of sight to the player is clear), call `player.take_damage(enemy.damage)`. Only if that returns `True` (damage landed) does the enemy call `enemy.do_attack()` (spending its cooldown), shake the camera `(8, 15)`, and apply knockback to the player. Hits absorbed by i-frames do **not** consume the enemy's cooldown or trigger shake/knockback.
+3. **Enemies attacking the player:** for each living enemy where `enemy.can_attack_player(player.hitbox)` is `True` — the frontal attack rect overlaps the hitbox, or the enemy body overlaps the hitbox — (and, when `tilemap` is provided, line of sight to the player is clear), call `player.take_damage(enemy.damage)`. Only if that returns `True` (damage landed) does the enemy call `enemy.do_attack()` (spending its cooldown), shake the camera `(8, 15)`, and apply knockback to the player. Hits absorbed by i-frames do **not** consume the enemy's cooldown or trigger shake/knockback.
 4. Returns the list of newly-dead enemies; the caller removes them from the active enemy list (and thus from the cached `MapState`).
 
 Enemy damage uses `enemy.damage` (per-instance), not the global constant — so dungeon enemies hit harder.

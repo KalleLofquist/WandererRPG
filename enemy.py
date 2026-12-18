@@ -12,6 +12,7 @@ from settings import (
     HUD_HP_BAR_BG_COLOR, WHITE,
     ENEMY_XP_VALUE, ENEMY_KNOCKBACK_FORCE, ENEMY_KNOCKBACK_FRICTION,
     ENEMY_SIZE, ENEMY_HIT_FLASH_FRAMES, ENEMY_WAYPOINT_ARRIVE_DIST,
+    PLAYER_HITBOX_SIZE,
 )
 from collision import corners_clear, line_of_sight_clear
 
@@ -102,9 +103,15 @@ class Enemy:
         """Return True if all four corners of the enemy bbox at (px, py) are floor."""
         return corners_clear(px, py, ENEMY_SIZE, tilemap)
 
-    def _move_toward(self, target_x: float, target_y: float, tilemap) -> bool:
+    def _move_toward(
+        self, target_x: float, target_y: float, tilemap, avoid_rect=None
+    ) -> bool:
         """
         Move one step toward (target_x, target_y) at ENEMY_SPEED.
+
+        If *avoid_rect* is supplied, movement that would overlap it is blocked
+        (used while chasing so the enemy stops beside the player instead of
+        walking underneath them).
 
         Returns True if any movement occurred (used by patrol to detect being
         stuck so it can switch waypoints).
@@ -120,17 +127,26 @@ class Enemy:
         step_x = (dx / dist) * self._speed
         step_y = (dy / dist) * self._speed
 
+        def blocked(nx: float, ny: float) -> bool:
+            if not self._corners_clear(nx, ny, tilemap):
+                return True
+            if avoid_rect is not None:
+                candidate = pygame.Rect(int(nx), int(ny), ENEMY_SIZE, ENEMY_SIZE)
+                if candidate.colliderect(avoid_rect):
+                    return True
+            return False
+
         moved = False
 
         # Try X axis
         new_x = self._x + step_x
-        if self._corners_clear(new_x, self._y, tilemap):
+        if not blocked(new_x, self._y):
             self._x = new_x
             moved = True
 
         # Try Y axis (independent — allows wall-sliding)
         new_y = self._y + step_y
-        if self._corners_clear(self._x, new_y, tilemap):
+        if not blocked(self._x, new_y):
             self._y = new_y
             moved = True
 
@@ -235,11 +251,14 @@ class Enemy:
             self._waypoint_index = 1 - self._waypoint_index
 
     def _do_chase(self, player_rect: pygame.Rect, tilemap):
-        """Move toward the player's centre."""
+        """Move toward the player, stopping at the edge of their hitbox."""
+        player_hitbox = pygame.Rect(0, 0, PLAYER_HITBOX_SIZE, PLAYER_HITBOX_SIZE)
+        player_hitbox.center = player_rect.center
         self._move_toward(
             float(player_rect.centerx - ENEMY_SIZE // 2),
             float(player_rect.centery - ENEMY_SIZE // 2),
             tilemap,
+            avoid_rect=player_hitbox,
         )
 
     # ------------------------------------------------------------------ #
@@ -266,11 +285,14 @@ class Enemy:
     def can_attack_player(self, player_rect: pygame.Rect) -> bool:
         """
         Return True if the player is within the enemy's frontal attack range
-        and the cooldown has expired.
+        (or overlapping the enemy's body) and the cooldown has expired.
         """
         if self.attack_cooldown_timer != 0:
             return False
-        return self.get_attack_rect().colliderect(player_rect)
+        return (
+            self.get_attack_rect().colliderect(player_rect)
+            or self.rect.colliderect(player_rect)
+        )
 
     def do_attack(self):
         """Register an attack — resets the cooldown timer and triggers visual."""

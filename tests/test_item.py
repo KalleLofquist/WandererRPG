@@ -112,9 +112,11 @@ def test_potion_draw_uses_sprite_asset():
     screen_rect = cam.apply(potion.rect)
     assert potion._sprite is not None
     assert potion._sprite.get_size() == (ITEM_SIZE, ITEM_SIZE)
-    assert surface.get_at(screen_rect.center)[:3] == POTION_COLOR
-    # The transparent corner stays background; the fallback square would fill it.
-    assert surface.get_at(screen_rect.topleft)[:3] == (0, 0, 0)
+    # The frame must match a direct blit of the sprite (not the fallback square).
+    expected = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+    expected.fill((0, 0, 0))
+    expected.blit(potion._sprite, screen_rect.topleft)
+    assert pygame.image.tobytes(surface, "RGB") == pygame.image.tobytes(expected, "RGB")
 
 
 def test_potion_draw_fallback_pulses_without_asset(monkeypatch):

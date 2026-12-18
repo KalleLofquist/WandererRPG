@@ -24,6 +24,7 @@ from settings import (
     ENEMY_WAYPOINT_ARRIVE_DIST,
     ENEMY_XP_VALUE,
     HUD_HP_BAR_BG_COLOR,
+    PLAYER_HITBOX_SIZE,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
     TILE_FLOOR,
@@ -236,6 +237,26 @@ def test_chase_moves_toward_player():
     assert e._direction == Enemy.RIGHT
     end_dist = math.hypot(e.rect.centerx - player.centerx, e.rect.centery - player.centery)
     assert end_dist < start_dist
+
+
+def test_chase_stops_adjacent_and_remains_in_attack_range():
+    tm = _open_map()
+    player = pygame.Rect(200, 200, 28, 28)
+    hitbox = pygame.Rect(0, 0, PLAYER_HITBOX_SIZE, PLAYER_HITBOX_SIZE)
+    hitbox.center = player.center
+    e = Enemy(100, 200, (5, 5), (9, 5))
+    e.state = STATE_CHASE
+
+    for _ in range(200):
+        e.update(player, tm)
+
+    # Enemy stops just outside the player's hitbox instead of walking underneath.
+    assert not e.rect.colliderect(hitbox)
+    assert e.rect.right <= hitbox.left
+    assert hitbox.left - e.rect.right <= ENEMY_SPEED + 1
+    # From that adjacent position its frontal attack still reaches the hitbox.
+    assert e.get_attack_rect().colliderect(hitbox)
+    assert e.can_attack_player(hitbox) is True
 
 
 @pytest.mark.parametrize(

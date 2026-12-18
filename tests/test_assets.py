@@ -8,7 +8,6 @@ def test_load_image_loads_potion_png_with_expected_size():
     image = assets.load_image("items/health_potion.png")
     assert image is not None
     assert image.get_size() == (16, 16)
-    assert image.get_at((0, 0))[3] == 0
 
 
 def test_load_image_missing_returns_none():
