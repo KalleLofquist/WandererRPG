@@ -128,9 +128,9 @@ Owns all runtime state and the main loop. Constructible headlessly after `pygame
 
 - `MapState` (dataclass): `map_id`, `tilemap`, `enemies`, `npcs`, `items`, `camera`, `exit_tiles`, `player_spawn`.
 - `World(quest)` holds the quest reference and `_maps: dict[str, MapState]`.
-- `World.enter(map_id, player) -> MapState`:
+- `World.enter(map_id, player, spawn=None) -> MapState`:
   - **First visit:** `_build_map(map_id)` builds the map — picks `build_town_map()`/`build_dungeon_map()`, selects `TOWN_THEME`/`DUNGEON_THEME`, passes dungeon enemy overrides (`DUNGEON_ENEMY_HP/DAMAGE/SPEED/XP_VALUE`; town uses enemy defaults), constructs `TileMap`, `Enemy`s, `NPC`s (wired to the quest via `_wire_quest()` — attaches `npc.set_quest(quest)` to the Elder), items via `_item_from_spawn()`, and `Camera` sized to `map_width/height * TILE_SIZE`. The result is cached in `_maps`.
-  - **Every visit (cached or new):** repositions the player with `Player.teleport(*player_spawn)` (HP/XP/timers preserved), calls `camera.snap_to(player.rect)` so the camera is immediately correct on first frames/revisits (no lerp lag during fade-in), and switches ambient music (`play_music_dungeon` / `play_music_town`).
+  - **Every visit (cached or new):** repositions the player with `Player.teleport(*spawn)` when an explicit `spawn` override is passed (exit tiles use their `target_spawn`), otherwise at the map's `player_spawn` (HP/XP/timers preserved), calls `camera.snap_to(player.rect)` so the camera is immediately correct on first frames/revisits (no lerp lag during fade-in), and switches ambient music (`play_music_dungeon` / `play_music_town`).
   - **Revisits** reuse the cached `MapState` unchanged: dead enemies stay removed, enemy HP/positions persist, consumed potions stay gone, NPC state/quest wiring is kept.
   - `_build_map` only accepts known IDs (`MAP_ID_TOWN`, `MAP_ID_DUNGEON`) and raises `ValueError` for anything else.
   - A restart creates a brand-new `World` (and quest/player), so all map state resets.
@@ -165,7 +165,8 @@ Each builder returns a dict:
     'enemy_spawns': [(x, y, p_start, p_end), ...],
     'npc_spawns':   [(tile_col, tile_row, name, [lines]), ...],
     'item_spawns':  [(tile_col, tile_row, 'health_potion'), ...],
-    'exit_tiles':   [{'col': c, 'row': r, 'target': map_id}, ...],
+    'exit_tiles':   [{'col': c, 'row': r, 'target': map_id,
+                      'target_spawn': (px, py)}, ...],  # arrival position in target map
     'map_width':    int,   # tiles
     'map_height':   int,   # tiles
 }

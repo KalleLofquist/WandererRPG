@@ -6,6 +6,7 @@ import pytest
 import game as game_mod
 from game import Game, do_fade
 from hud import GameOverOverlay, PauseOverlay
+from maps import build_dungeon_map, build_town_map
 from npc import NPC
 from quest import STATE_ACTIVE, STATE_INACTIVE
 from settings import (
@@ -470,12 +471,45 @@ def test_transition_triggers_on_exit_tile_only(monkeypatch):
     game.update()
     assert game.current_map_id == MAP_ID_DUNGEON
     assert game.map_state.map_id == MAP_ID_DUNGEON
-    assert game.player.rect.topleft == game.map_state.player_spawn
+    town_exit_spawn = build_town_map()['exit_tiles'][0]['target_spawn']
+    assert game.player.rect.topleft == tuple(town_exit_spawn)
     assert game.transition_cooldown == 90
     assert [f[0] for f in fades] == [False, True]
     assert all(f[1] == 30 for f in fades)
     expected_dungeon_border = tuple(max(0, c - 20) for c in DUNGEON_THEME.wall_color)
     assert fades[1][2] == expected_dungeon_border
+
+
+def test_dungeon_exit_arrives_at_town_exit_spawn(monkeypatch):
+    game = _new_game()
+    fades = []
+
+    def fake_fade(screen, clock, fade_in=True, duration_frames=30):
+        fades.append((fade_in, duration_frames))
+
+    monkeypatch.setattr(game_mod, "do_fade", fake_fade)
+
+    # Travel town -> dungeon first.
+    _teleport_to_tile(game, 13, 34)
+    game.update()
+    assert game.current_map_id == MAP_ID_DUNGEON
+
+    # Then use the dungeon exit back to town.
+    game.transition_cooldown = 0
+    _teleport_to_tile(game, 8, 3)
+    game.update()
+
+    dungeon_exit_spawn = build_dungeon_map()['exit_tiles'][0]['target_spawn']
+    assert game.current_map_id == MAP_ID_TOWN
+    assert game.map_state.map_id == MAP_ID_TOWN
+    assert game.player.rect.topleft == tuple(dungeon_exit_spawn)
+    assert game.transition_cooldown == 90
+    # Arrival tile is not the town's exit tile, so the transition is not retriggered.
+    arrival_col = game.player.rect.centerx // TILE_SIZE
+    arrival_row = game.player.rect.centery // TILE_SIZE
+    town_exit = build_town_map()['exit_tiles'][0]
+    assert (arrival_col, arrival_row) != (town_exit['col'], town_exit['row'])
+    assert len(fades) == 4
 
 
 def test_transition_cooldown_blocks_immediate_retrigger(monkeypatch):

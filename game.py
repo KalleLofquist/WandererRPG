@@ -238,7 +238,11 @@ class Game:
 
         # 2. Enter the new map (repositions player, switches music)
         self.current_map_id = exit_tile['target']
-        self.map_state = self.world.enter(self.current_map_id, self.player)
+        self.map_state = self.world.enter(
+            self.current_map_id,
+            self.player,
+            spawn=exit_tile.get('target_spawn'),
+        )
 
         # 3. Render first frame of new map so fade_in has something to reveal
         self._render_map_frame()

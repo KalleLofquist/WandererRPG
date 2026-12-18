@@ -159,3 +159,53 @@ def test_exit_targets_are_valid_map_ids(map_case):
         target = exit_tile['target']
         assert target in known_maps, f"{map_id} exit targets unknown map {target!r}"
         assert target != map_id, f"{map_id} exit targets itself"
+
+
+@pytest.mark.parametrize(
+    "source_builder, target_id, target_builder",
+    [
+        (build_town_map, MAP_ID_DUNGEON, build_dungeon_map),
+        (build_dungeon_map, MAP_ID_TOWN, build_town_map),
+    ],
+    ids=["town_to_dungeon", "dungeon_to_town"],
+)
+def test_exit_target_spawns_are_safe_walkable_floors(
+    source_builder, target_id, target_builder
+):
+    source = source_builder()
+    target = target_builder()
+    tm = TileMap(target['grid'])
+    target_exits = {
+        (e['col'], e['row']) for e in target['exit_tiles']
+    }
+
+    target_spawn_x, target_spawn_y = target['player_spawn']
+    target_spawn_tile = (
+        int(target_spawn_x) // TILE_SIZE,
+        int(target_spawn_y) // TILE_SIZE,
+    )
+    reachable = _reachable(tm, target_spawn_tile)
+
+    matching = [e for e in source['exit_tiles'] if e['target'] == target_id]
+    assert matching
+    for index, exit_tile in enumerate(matching):
+        assert 'target_spawn' in exit_tile
+        spawn_x, spawn_y = exit_tile['target_spawn']
+        col = int(spawn_x) // TILE_SIZE
+        row = int(spawn_y) // TILE_SIZE
+        assert 0 <= col < tm.width and 0 <= row < tm.height, (
+            f"exit {index} target_spawn ({col}, {row}) out of bounds"
+        )
+        assert not tm.is_wall(col, row), (
+            f"exit {index} target_spawn ({col}, {row}) is a wall"
+        )
+        assert (col, row) not in target_exits, (
+            f"exit {index} target_spawn lands on an exit tile"
+        )
+        assert (col, row) in reachable, (
+            f"exit {index} target_spawn ({col}, {row}) is unreachable from spawn"
+        )
+        assert corners_clear(spawn_x, spawn_y, PLAYER_SIZE, tm), (
+            f"exit {index} target_spawn body blocked"
+        )
+

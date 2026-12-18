@@ -6,7 +6,10 @@
 #   enemy_spawns  — list of (x, y, patrol_start, patrol_end) tuples
 #   npc_spawns    — list of (tile_col, tile_row, name, dialogue_lines)
 #   item_spawns   — list of (tile_col, tile_row, item_type_str)
-#   exit_tiles    — list of {'col': c, 'row': r, 'target': map_id}
+#   exit_tiles    — list of {'col': c, 'row': r, 'target': map_id,
+#                            'target_spawn': (px, py)}
+#                   where target_spawn is the arrival top-left world-pixel
+#                   position in the destination map (never on its exit tile)
 #   map_width     — width in tiles
 #   map_height    — height in tiles
 
@@ -128,9 +131,15 @@ def build_town_map() -> dict:
         (22, 5, 'health_potion'),   # Room B
     ]
 
-    # Exit tiles
+    # Exit tiles — target_spawn arrives in the dungeon just south of its exit
+    # tile (8, 3), so the player does not immediately re-trigger the exit.
     exit_tiles = [
-        {'col': 13, 'row': 34, 'target': MAP_ID_DUNGEON},
+        {
+            'col': 13,
+            'row': 34,
+            'target': MAP_ID_DUNGEON,
+            'target_spawn': (8 * TILE_SIZE, 4 * TILE_SIZE),
+        },
     ]
 
     return {
@@ -227,9 +236,15 @@ def build_dungeon_map() -> dict:
         (36, 28, 'health_potion'),   # Room 5
     ]
 
-    # Exit tile back to town
+    # Exit tile back to town — target_spawn arrives in Room D just north of
+    # the town exit tile (13, 34), so the player does not immediately re-trigger.
     exit_tiles = [
-        {'col': 8, 'row': 3, 'target': MAP_ID_TOWN},
+        {
+            'col': 8,
+            'row': 3,
+            'target': MAP_ID_TOWN,
+            'target_spawn': (13 * TILE_SIZE, 33 * TILE_SIZE),
+        },
     ]
 
     return {

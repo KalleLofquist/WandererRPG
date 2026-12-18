@@ -69,6 +69,27 @@ def test_enter_town_builds_state_and_repositions_player():
     assert player.knockback_vy == 0.0
 
 
+def test_enter_uses_explicit_spawn_override():
+    world, quest, player = _make_world()
+    spawn = (13 * TILE_SIZE, 33 * TILE_SIZE)
+
+    state = world.enter(MAP_ID_TOWN, player, spawn=spawn)
+
+    assert player.rect.topleft == spawn
+    # The map's default spawn is unchanged for normal entries.
+    town_data = build_town_map()
+    assert state.player_spawn == tuple(town_data['player_spawn'])
+    assert state.camera.offset_x == pytest.approx(
+        max(
+            0.0,
+            min(
+                player.rect.centerx - SCREEN_WIDTH / 2,
+                state.camera.map_width_px - SCREEN_WIDTH,
+            ),
+        )
+    )
+
+
 def test_town_enemies_use_default_stats():
     world, quest, player = _make_world()
     state = world.enter(MAP_ID_TOWN, player)

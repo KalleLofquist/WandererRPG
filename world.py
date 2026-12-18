@@ -130,7 +130,7 @@ class World:
             player_spawn = tuple(data['player_spawn']),
         )
 
-    def enter(self, map_id: str, player) -> MapState:
+    def enter(self, map_id: str, player, spawn=None) -> MapState:
         """
         Enter *map_id*: build it on first visit, reposition the player,
         prime the camera, and switch ambient music.
@@ -141,6 +141,8 @@ class World:
         Args:
             map_id: One of MAP_ID_TOWN or MAP_ID_DUNGEON.
             player: Existing Player instance to place at the map spawn.
+            spawn:  Optional (x, y) arrival position overriding the map's
+                    default player_spawn (used by exit tiles' target_spawn).
 
         Returns:
             The (cached) MapState for *map_id*.
@@ -150,7 +152,7 @@ class World:
             state = self._build_map(map_id)
             self._maps[map_id] = state
 
-        sx, sy = state.player_spawn
+        sx, sy = spawn if spawn is not None else state.player_spawn
         player.teleport(sx, sy)
         # Snap (not lerp) so revisits render the player correctly immediately
         state.camera.snap_to(player.rect)
