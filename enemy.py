@@ -219,6 +219,13 @@ class Enemy:
         # If completely stuck (both axes blocked), switch waypoint to avoid deadlock
         if not moved:
             self._waypoint_index = 1 - self._waypoint_index
+            return
+
+        # Also switch if the move made no progress toward the waypoint (e.g.
+        # sliding along a wall with the other axis blocked).
+        new_dist = math.hypot(wp_x - self._x, wp_y - self._y)
+        if new_dist >= dist:
+            self._waypoint_index = 1 - self._waypoint_index
 
     def _do_chase(self, player_rect: pygame.Rect, tilemap):
         """Move toward the player's centre."""

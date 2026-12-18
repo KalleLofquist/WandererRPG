@@ -122,6 +122,21 @@ def test_patrol_switches_waypoint_when_stuck():
     assert e.rect.topleft == (2 * TILE_SIZE, 2 * TILE_SIZE)
 
 
+def test_patrol_switches_waypoint_when_sliding_along_wall_without_progress():
+    grid = [[TILE_FLOOR] * 7 for _ in range(5)]
+    grid[2][3] = TILE_WALL
+    tm = TileMap(grid)
+    e = Enemy(2 * TILE_SIZE, 2 * TILE_SIZE, (2, 2), (4, 2))
+
+    e.update(FAR_PLAYER, tm)  # at waypoint 0 -> switch to waypoint 1
+    assert e._waypoint_index == 1
+
+    start = (e._x, e._y)
+    e.update(FAR_PLAYER, tm)  # x blocked by wall, y step is zero -> no progress
+    assert e._waypoint_index == 0
+    assert (e._x, e._y) == pytest.approx(start)
+
+
 def test_detects_player_within_detect_radius():
     tm = _open_map()
     e = Enemy(5 * TILE_SIZE, 5 * TILE_SIZE, (5, 5), (9, 5))

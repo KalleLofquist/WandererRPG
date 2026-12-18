@@ -252,7 +252,7 @@ Enemy(x, y, patrol_start, patrol_end, hp=None, speed=None, damage=None, xp_value
 PATROL ──(dist ≤ ENEMY_DETECT_RADIUS and clear line of sight)──→ CHASE
 CHASE  ──(dist > ENEMY_LOSE_RADIUS or line of sight blocked)───→ PATROL
 ```
-Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WAYPOINT_ARRIVE_DIST`) or when stuck. Line-of-sight uses `collision.line_of_sight_clear()`.
+Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WAYPOINT_ARRIVE_DIST`), when fully stuck, or when a move makes no progress toward the waypoint (e.g. wall-sliding). Line-of-sight uses `collision.line_of_sight_clear()`.
 
 ### Combat API
 - `get_attack_rect() -> pygame.Rect` — directional frontal hitbox using `ENEMY_ATTACK_RANGE` (20 px) and `ENEMY_SIZE` (mirrors `Player.get_attack_rect()`).
