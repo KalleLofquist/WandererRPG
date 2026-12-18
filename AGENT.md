@@ -317,7 +317,8 @@ HealthPotion(tile_col, tile_row)
 
 - 16×16px pulsing green square
 - `item.draw(surface, camera, frame_counter)` — pass the frame counter for pulse animation
-- `item.on_pickup(player)` — heals `min(POTION_HEAL_AMOUNT, max_hp - hp)`, plays the potion sound, returns `True` (remove from list). Returns `False` and stays on the ground at full HP.
+- `item.on_pickup(player)` — heals `min(POTION_HEAL_AMOUNT, max_hp - hp)`, plays the potion sound, returns `True` (remove from list). Returns `False` and stays on the ground at full HP or when the player is dead (`hp <= 0`).
+- Player death is resolved before item pickup in `Game._update_playing()`, so a lethal hit cannot be undone by a potion picked up in the same frame.
 - Pickup: check `player.rect.colliderect(item.rect)` each frame, iterate a copy of the list; on pickup emit a green particle burst and remove the item from `map_state.items`
 - Item types are constructed in `world._item_from_spawn()`
 

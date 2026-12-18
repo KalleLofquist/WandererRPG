@@ -327,6 +327,20 @@ def test_item_pickup_in_update_and_potion_stays_at_full_hp():
     assert second in game.map_state.items
 
 
+def test_dead_player_cannot_revive_with_potion_in_same_update():
+    game = _new_game()
+    potion = game.map_state.items[0]
+    game.player.teleport(potion.rect.x, potion.rect.y)
+    game.player.hp = 0
+
+    game.update()
+
+    assert game.game_state == GAME_STATE_GAME_OVER
+    assert game.player.hp == 0
+    assert potion in game.map_state.items
+    assert game.particle_manager.particles == []
+
+
 # --------------------------------------------------------------------------- #
 #  Draw smoke tests                                                           #
 # --------------------------------------------------------------------------- #

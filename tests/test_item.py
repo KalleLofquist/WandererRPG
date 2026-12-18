@@ -82,11 +82,22 @@ def test_potion_at_full_hp_stays_on_ground():
         sounds.play_potion = original
 
 
-def test_potion_heals_from_zero_hp():
-    potion = HealthPotion(0, 0)
-    p = FakePlayer(hp=0, max_hp=100)
-    assert potion.on_pickup(p) is True
-    assert p.hp == POTION_HEAL_AMOUNT
+def test_potion_does_not_revive_a_dead_player():
+    calls = []
+    original = sounds.play_potion
+
+    def fake_play():
+        calls.append(True)
+
+    sounds.play_potion = fake_play
+    try:
+        potion = HealthPotion(0, 0)
+        p = FakePlayer(hp=0, max_hp=100)
+        assert potion.on_pickup(p) is False
+        assert p.hp == 0
+        assert calls == []
+    finally:
+        sounds.play_potion = original
 
 
 def test_potion_draw_smoke_across_pulse_cycle():

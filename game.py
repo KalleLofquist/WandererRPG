@@ -201,6 +201,12 @@ class Game:
             if dead in map_state.enemies:
                 map_state.enemies.remove(dead)
 
+        # Player death → game over. Checked before item pickup so a lethal
+        # hit cannot be undone by grabbing a potion in the same frame.
+        if player.is_dead:
+            self.game_state = GAME_STATE_GAME_OVER
+            return
+
         # Item pickup
         for item in list(map_state.items):
             if player.rect.colliderect(item.rect):
@@ -210,11 +216,6 @@ class Game:
                         item.rect.centerx, item.rect.centery, (60, 200, 100), 15
                     )
                     map_state.items.remove(item)
-
-        # Player death → game over
-        if player.is_dead:
-            self.game_state = GAME_STATE_GAME_OVER
-            return
 
         # ---- Map transition check ------------------------------------
         if self.transition_cooldown > 0:

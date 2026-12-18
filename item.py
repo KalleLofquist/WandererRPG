@@ -85,6 +85,8 @@ class HealthPotion(Item):
 
         Returns True only if healing occurs (Option A: potion stays on ground if at full HP).
         """
+        if player.hp <= 0:
+            return False
         heal = min(POTION_HEAL_AMOUNT, player.max_hp - player.hp)
         if heal > 0:
             player.hp += heal
