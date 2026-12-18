@@ -110,11 +110,12 @@ def _play_music(sound) -> None:
     """Start (or restart) a looping track on the reserved music channel."""
     if not pygame.mixer.get_init():
         return
-    if sound is None or _music_channel is None:
+    if _music_channel is None:
         return
     try:
         _music_channel.stop()
-        _music_channel.play(sound, loops=-1)
+        if sound is not None:
+            _music_channel.play(sound, loops=-1)
     except pygame.error as exc:
         logger.debug("Music playback failed: %s", exc)
 

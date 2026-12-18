@@ -270,6 +270,26 @@ def test_play_music_starts_looping_and_stops(monkeypatch):
     assert events == ["stop"]
 
 
+def test_play_music_stops_previous_track_when_sound_missing(monkeypatch):
+    events = []
+
+    class FakeChannel:
+        def stop(self):
+            events.append("stop")
+
+        def play(self, sound, loops=0):
+            events.append(("play", sound, loops))
+
+    monkeypatch.setattr(pygame.mixer, "get_init", lambda: (44100, -16, 2))
+    monkeypatch.setattr(sounds, "_music_channel", FakeChannel())
+    # Fixture resets _dungeon_drone to None, simulating a missing asset.
+    assert sounds._dungeon_drone is None
+
+    sounds.play_music_dungeon()
+
+    assert events == ["stop"]
+
+
 def test_play_music_swallows_pygame_errors(monkeypatch):
     class BrokenChannel:
         def stop(self):
