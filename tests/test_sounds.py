@@ -225,6 +225,23 @@ def test_init_builds_all_assets_with_mono_mixer(monkeypatch):
     assert all(arr.ndim == 1 for arr in created)
 
 
+def test_hit_player_waveform_is_not_double_attenuated():
+    if not sounds._NUMPY_OK:
+        pytest.skip("numpy not available")
+    if not pygame.mixer.get_init():
+        pytest.skip("mixer not initialised")
+    import numpy as np
+
+    sounds.init()
+    if sounds._hit_player is None:
+        pytest.skip("hit_player asset could not be generated")
+
+    samples = pygame.sndarray.samples(sounds._hit_player)
+    # Full-scale generation + one set_volume(_SFX_VOL); double scaling would
+    # leave the raw waveform at roughly 0.4x this amplitude.
+    assert np.abs(samples).max() > 20000
+
+
 def test_play_invokes_sound_play_when_mixer_ready(monkeypatch):
     played = []
 

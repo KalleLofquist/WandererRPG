@@ -182,7 +182,7 @@ def init() -> None:
 
     # ---- hit_player — 0.15 s, hurt sound: 300 Hz → 150 Hz, moderate decay
     try:
-        wave = _sweep_sound(300.0, 150.0, 0.15, decay_rate=12.0, vol=_SFX_VOL)
+        wave = _sweep_sound(300.0, 150.0, 0.15, decay_rate=12.0)
         _hit_player = _to_sound(wave)
         _hit_player.set_volume(_SFX_VOL)
     except Exception as exc:
