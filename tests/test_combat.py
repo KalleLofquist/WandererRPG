@@ -188,6 +188,49 @@ def test_dungeon_kill_without_quest_is_safe():
     assert dead == [enemy]
 
 
+def test_already_dead_enemy_is_not_hit_or_rewarded():
+    quest = DungeonClearQuest()
+    quest.accept()
+    player, enemy, cam, pm = _setup(enemy_hp=10, xp_value=35)
+    enemy.hp = 0
+    player.try_attack()
+
+    dead = resolve_combat(
+        player, [enemy], cam, pm, quest=quest, current_map_id=MAP_ID_DUNGEON
+    )
+
+    assert dead == []
+    assert player.xp == 0
+    assert quest.kills_current == 0
+    assert enemy.knockback_vx == 0.0
+    assert cam.shake_duration == 0
+    assert pm.particles == []
+
+
+def test_dead_enemy_not_rewarded_twice_if_list_not_pruned():
+    quest = DungeonClearQuest()
+    quest.accept()
+    player, enemy, cam, pm = _setup(enemy_hp=10, xp_value=35)
+    player.try_attack()
+
+    first_dead = resolve_combat(
+        player, [enemy], cam, pm, quest=quest, current_map_id=MAP_ID_DUNGEON
+    )
+    assert first_dead == [enemy]
+    assert player.xp == 35
+    assert quest.kills_current == 1
+
+    # New swing while the caller still passes the dead enemy in the list.
+    player.attack_cooldown_timer = 0
+    player.try_attack()
+    second_dead = resolve_combat(
+        player, [enemy], cam, pm, quest=quest, current_map_id=MAP_ID_DUNGEON
+    )
+    assert second_dead == []
+    assert player.xp == 35
+    assert quest.kills_current == 1
+
+
 # --------------------------------------------------------------------------- #
 #  Enemy attacking the player (i-frame gating & cooldown)                     #
 # --------------------------------------------------------------------------- #

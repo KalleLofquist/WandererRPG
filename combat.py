@@ -29,6 +29,8 @@ def resolve_combat(player, enemies, camera, particle_manager, quest=None, curren
         px = player.rect.centerx
         py = player.rect.centery
         for enemy in enemies:
+            if enemy.is_dead:
+                continue
             if attack_rect.colliderect(enemy.rect):
                 if tilemap is not None and not line_of_sight_clear(
                     px, py, enemy.rect.centerx, enemy.rect.centery, tilemap
