@@ -11,7 +11,7 @@ assets/
   tiles/
     town/       # 32x32 PNG: floor.png, wall.png, exit.png
     dungeon/    # 32x32 PNG: floor.png, wall.png, exit.png
-  sprites/      # player.png (28x28), enemy.png (32x32), npc_*.png (28x28)
+  sprites/      # FOXSPRITESHEET.png (player, 32x32 frames), enemy.png, npc_*.png
   items/        # 16x16 PNG, centred in a tile (e.g. health_potion.png)
   audio/
     sfx/        # short WAV files (44.1 kHz, 16-bit, mono)
@@ -22,3 +22,18 @@ assets/
 Images should be PNG with alpha transparency, authored at their native pixel
 size. `assets.py` resolves paths relative to this folder and caches loaded
 surfaces.
+
+## Player spritesheet (`sprites/FOXSPRITESHEET.png`)
+
+128×416 px = 4 columns × 13 rows of 32×32 frames (4-frame animations):
+
+| Direction | Idle row | Walk row | Run row |
+|---|---:|---:|---:|
+| Down  | 0 | 5 | 6 |
+| Right | 1 | 9 | 10 |
+| Left  | 2 | 7 | 8 |
+| Up    | 3 | 11 | 12 |
+
+Row 4 contains single-frame direction poses (down, right, up, left). The game
+currently uses the idle and walk rows; player facing constants are DOWN=1,
+RIGHT=0, LEFT=2, UP=3.

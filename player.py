@@ -2,6 +2,7 @@
 
 import math
 import pygame
+import assets
 import sounds
 from settings import (
     PLAYER_SPEED, PLAYER_SIZE, PLAYER_COLOR,
@@ -12,6 +13,8 @@ from settings import (
     PLAYER_BASE_XP_PER_LEVEL, PLAYER_XP_SCALE,
     LEVEL_UP_FLASH_DURATION,
     PLAYER_KNOCKBACK_FORCE, PLAYER_KNOCKBACK_FRICTION,
+    PLAYER_SPRITE_SIZE,
+    PLAYER_IDLE_ANIM_FRAME_TICKS, PLAYER_WALK_ANIM_FRAME_TICKS,
     HUD_LEVEL_UP_COLOR,
 )
 from collision import corners_clear
@@ -25,6 +28,23 @@ _ATTACK_HITBOX_COLOR = (255, 230, 50, 120)   # RGBA — drawn on a pre-allocated
 # Normalisation factor applied to each axis of a diagonal input vector so
 # that all 8 movement directions travel at exactly PLAYER_SPEED px/frame.
 _DIAGONAL_FACTOR = 1.0 / math.sqrt(2)
+
+# Player sprite sheet (4 columns x 13 rows of 32x32 frames).
+_PLAYER_SPRITESHEET_PATH = "sprites/FOXSPRITESHEET.png"
+_PLAYER_SPRITE_FRAME_COUNT = 4
+# Keys mirror Player direction constants: RIGHT=0, DOWN=1, LEFT=2, UP=3.
+_PLAYER_IDLE_ROWS = {
+    0: 1,   # RIGHT
+    1: 0,   # DOWN
+    2: 2,   # LEFT
+    3: 3,   # UP
+}
+_PLAYER_WALK_ROWS = {
+    0: 9,   # RIGHT
+    1: 5,   # DOWN
+    2: 7,   # LEFT
+    3: 11,  # UP
+}
 
 
 class Player:
@@ -90,6 +110,23 @@ class Player:
             (PLAYER_SIZE + 8, PLAYER_SIZE + 8),
             pygame.SRCALPHA,
         )
+
+        # --- Sprite animation ---
+        self._spritesheet = assets.load_spritesheet(
+            _PLAYER_SPRITESHEET_PATH, PLAYER_SPRITE_SIZE, PLAYER_SPRITE_SIZE
+        )
+        if self._spritesheet is not None:
+            max_row = max(
+                max(_PLAYER_IDLE_ROWS.values()), max(_PLAYER_WALK_ROWS.values())
+            )
+            if (
+                len(self._spritesheet) <= max_row
+                or any(len(row) < _PLAYER_SPRITE_FRAME_COUNT for row in self._spritesheet)
+            ):
+                self._spritesheet = None
+        self._moving = False
+        self._anim_col = 0
+        self._anim_tick = 0
 
     # ------------------------------------------------------------------ #
     #  Properties                                                          #
@@ -189,6 +226,7 @@ class Player:
         self._y = float(y)
         self.knockback_vx = 0.0
         self.knockback_vy = 0.0
+        self._moving = False
 
     def try_attack(self):
         """
@@ -285,11 +323,36 @@ class Player:
     #  Public API                                                          #
     # ------------------------------------------------------------------ #
 
+    def _update_animation(self) -> None:
+        """Advance the idle/walk animation frame on each gameplay tick."""
+        ticks_per_frame = (
+            PLAYER_WALK_ANIM_FRAME_TICKS
+            if self._moving
+            else PLAYER_IDLE_ANIM_FRAME_TICKS
+        )
+        self._anim_tick += 1
+        if self._anim_tick >= ticks_per_frame:
+            self._anim_tick = 0
+            self._anim_col = (
+                (self._anim_col + 1) % _PLAYER_SPRITE_FRAME_COUNT
+            )
+
+    def _current_sprite_frame(self):
+        """Return the current sprite sheet frame, or None for fallback drawing."""
+        if self._spritesheet is None:
+            return None
+        rows = _PLAYER_WALK_ROWS if self._moving else _PLAYER_IDLE_ROWS
+        row = self._spritesheet[rows[self._direction]]
+        if self._anim_col >= len(row):
+            return None
+        return row[self._anim_col]
+
     def handle_input(self, keys, tilemap):
         """
         Read WASD / arrow keys and move the player if the destination is clear.
 
-        Also ticks timers and applies knockback — call once per frame.
+        Also ticks timers, applies knockback, and advances the idle/walk
+        animation — call once per frame.
         Attacks are triggered separately by Game (Space / F via try_attack()).
         """
         self.update_timers(tilemap)
@@ -324,21 +387,28 @@ class Player:
         elif dy > 0:
             self._direction = self.DOWN
 
+        moved = False
+
         # Try horizontal movement independently
         if dx != 0:
             new_x = self._x + dx
             if self._corners_clear(new_x, self._y, tilemap):
                 self._x = new_x
+                moved = True
 
         # Try vertical movement independently (allows wall-sliding)
         if dy != 0:
             new_y = self._y + dy
             if self._corners_clear(self._x, new_y, tilemap):
                 self._y = new_y
+                moved = True
+
+        self._moving = moved
+        self._update_animation()
 
     def draw(self, surface: pygame.Surface, camera):
         """
-        Draw the player rectangle, directional arrow, attack hitbox,
+        Draw the player sprite (or fallback rectangle/arrow), attack hitbox,
         and level-up glow ring.
 
         Args:
@@ -362,11 +432,14 @@ class Player:
                 preview_surf = self._attack_surface
             surface.blit(preview_surf, atk_screen_rect.topleft)
 
-        # Main body
-        pygame.draw.rect(surface, PLAYER_COLOR, screen_rect)
-
-        # Directional arrow
-        self._draw_arrow(surface, screen_rect)
+        # Main body — sprite sheet when available, primitive fallback otherwise
+        sprite_frame = self._current_sprite_frame()
+        if sprite_frame is not None:
+            sprite_rect = sprite_frame.get_rect(center=screen_rect.center)
+            surface.blit(sprite_frame, sprite_rect.topleft)
+        else:
+            pygame.draw.rect(surface, PLAYER_COLOR, screen_rect)
+            self._draw_arrow(surface, screen_rect)
 
         # --- Level-up glow ring ---
         if self.level_up_flash_timer > 0:

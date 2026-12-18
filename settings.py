@@ -19,6 +19,9 @@ TILE_EXIT  = 2   # walkable, triggers map transition
 PLAYER_SPEED = 3
 PLAYER_SIZE  = 28  # visual square side length in pixels
 PLAYER_HITBOX_SIZE = 16 # actual damage area side length
+PLAYER_SPRITE_SIZE = 32  # spritesheet frame edge length in pixels
+PLAYER_IDLE_ANIM_FRAME_TICKS = 12   # frames per idle-animation cell
+PLAYER_WALK_ANIM_FRAME_TICKS = 6    # frames per walk-animation cell
 
 # --- Colors (R, G, B) ---
 WHITE       = (255, 255, 255)

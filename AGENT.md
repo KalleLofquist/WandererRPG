@@ -218,10 +218,12 @@ Room4 (4-20, 16-28)  →  Room5 (24-46, 18-34)
 | `level_up_flash_timer` | int | Frames of level-up glow ring |
 | `knockback_vx`, `knockback_vy` | float | Knockback velocity (decayed by `PLAYER_KNOCKBACK_FRICTION`, cleared at ≤ 0.5 px/frame) |
 | `_hit_this_swing` | set | Enemy objects already hit during the current swing (private; use `try_mark_hit`) |
+| `_spritesheet` | list[list[Surface]] or None | Sliced `FOXSPRITESHEET.png` frames (32×32); `None` uses primitive fallback |
+| `_moving`, `_anim_col`, `_anim_tick` | bool / int / int | Walk/idle animation state advanced by `handle_input` |
 
 ### Movement & collision
-- `handle_input(keys, tilemap)` ticks timers (`update_timers`, including knockback) and reads WASD/arrows. The input vector is normalised: when both axes are active each is scaled by `1/√2`, so all 8 directions move at exactly `PLAYER_SPEED` px/frame.
-- Facing updates only when there is directional input; horizontal input takes priority over vertical (`RIGHT`/`LEFT` checked before `UP`/`DOWN`).
+- `handle_input(keys, tilemap)` ticks timers (`update_timers`, including knockback), reads WASD/arrows, and advances the idle/walk sprite animation. The input vector is normalised: when both axes are active each is scaled by `1/√2`, so all 8 directions move at exactly `PLAYER_SPEED` px/frame.
+- Facing updates only when there is directional input; horizontal input takes priority over vertical (`RIGHT`/`LEFT` checked before `UP`/`DOWN`). `_moving` is true only when the player actually changed position (pushing a wall keeps the idle animation).
 - Four-corner sampling via `collision.corners_clear()`; each axis tested independently for wall-sliding.
 - `rect` is the visual `PLAYER_SIZE` square; `hitbox` is the smaller centred `PLAYER_HITBOX_SIZE` square used for taking damage.
 
@@ -231,11 +233,13 @@ Room4 (4-20, 16-28)  →  Room5 (24-46, 18-34)
 - `try_mark_hit(enemy) -> bool` — returns `True` and records the enemy object if not yet hit during this swing; `False` if already hit. `try_attack()` resets tracking for a new swing.
 - `take_damage(amount) -> bool` — returns `False` with no side effects when `hp <= 0`, `amount <= 0`, or `invincibility_timer > 0`; otherwise reduces HP (floored at 0), grants `PLAYER_INVINCIBILITY_FRAMES`, plays the hurt sound, and returns `True`.
 - `apply_knockback(from_x, from_y)` — pushes away from the source point at `PLAYER_KNOCKBACK_FORCE`.
-- `teleport(x, y)` — sets float position and clears knockback velocity; HP/XP/timers/facing untouched (used by `World.enter`).
+- `teleport(x, y)` — sets float position, clears knockback velocity, and resets the moving animation state; HP/XP/timers/facing untouched (used by `World.enter`).
 - `add_xp(amount)` / `_level_up()` — chain-levels while `xp >= xp_to_next_level`; each level adds `PLAYER_HP_PER_LEVEL` max HP (and heals the same amount, capped), `PLAYER_ATTACK_PER_LEVEL` damage, grows the next threshold by `PLAYER_XP_SCALE ** (level - 1)`, triggers the glow flash, and plays the level-up sound.
 
 ### Rendering
-- `draw()` skips frames for the invincibility flash (`invincibility_timer % 6 < 3`), then draws the attack preview, body, facing arrow, and optional level-up glow ring.
+- `draw()` skips frames for the invincibility flash (`invincibility_timer % 6 < 3`), then draws the attack preview, body sprite or fallback rectangle/arrow, and optional level-up glow ring.
+- Sprite sheet: `assets/sprites/FOXSPRITESHEET.png` (4 columns × 13 rows of 32×32 frames), sliced via `assets.load_spritesheet()`. Idle rows: DOWN=0, RIGHT=1, LEFT=2, UP=3. Walk rows: DOWN=5, RIGHT=9, LEFT=7, UP=11. Frame column advances every `PLAYER_IDLE_ANIM_FRAME_TICKS` (12) when still or `PLAYER_WALK_ANIM_FRAME_TICKS` (6) when moving, wrapping through 4 frames. When the sheet is missing/malformed, `draw()` falls back to the `PLAYER_SIZE` rectangle plus directional arrow.
+- The 32×32 sprite frame is blitted centred on the player's 28×28 `rect`; hitbox/collision geometry is unchanged.
 - Attack preview reuses pre-allocated surfaces (no per-frame `Surface` allocation): `_attack_surface` (`PLAYER_ATTACK_RANGE × PLAYER_SIZE`) for horizontal swings and `_attack_surface_vertical` (`PLAYER_SIZE × PLAYER_ATTACK_RANGE`) for up/down swings.
 
 ---
@@ -403,7 +407,7 @@ All magic numbers live here. Key groups:
 |-------|-----------|
 | Screen | `SCREEN_WIDTH`, `SCREEN_HEIGHT`, `FPS` |
 | Tiles | `TILE_SIZE`, `MAP_WIDTH`, `MAP_HEIGHT`, `TILE_FLOOR`, `TILE_WALL`, `TILE_EXIT` |
-| Player | `PLAYER_SPEED`, `PLAYER_SIZE`, `PLAYER_HITBOX_SIZE`, `PLAYER_MAX_HP`, `PLAYER_ATTACK_DAMAGE`, `PLAYER_ATTACK_RANGE`, `PLAYER_ATTACK_DURATION`, `PLAYER_ATTACK_COOLDOWN`, `PLAYER_INVINCIBILITY_FRAMES` |
+| Player | `PLAYER_SPEED`, `PLAYER_SIZE`, `PLAYER_HITBOX_SIZE`, `PLAYER_SPRITE_SIZE`, `PLAYER_IDLE_ANIM_FRAME_TICKS`, `PLAYER_WALK_ANIM_FRAME_TICKS`, `PLAYER_MAX_HP`, `PLAYER_ATTACK_DAMAGE`, `PLAYER_ATTACK_RANGE`, `PLAYER_ATTACK_DURATION`, `PLAYER_ATTACK_COOLDOWN`, `PLAYER_INVINCIBILITY_FRAMES` |
 | Enemy (town) | `ENEMY_SIZE`, `ENEMY_MAX_HP`, `ENEMY_DAMAGE`, `ENEMY_SPEED`, `ENEMY_DETECT_RADIUS`, `ENEMY_LOSE_RADIUS`, `ENEMY_ATTACK_RANGE`, `ENEMY_ATTACK_COOLDOWN`, `ENEMY_HIT_FLASH_FRAMES`, `ENEMY_WAYPOINT_ARRIVE_DIST`, `ENEMY_XP_VALUE` |
 | Enemy (dungeon) | `DUNGEON_ENEMY_HP`, `DUNGEON_ENEMY_DAMAGE`, `DUNGEON_ENEMY_SPEED`, `DUNGEON_ENEMY_XP_VALUE` |
 | NPC | `NPC_INTERACT_RADIUS`, `NPC_COLOR`, `NPC_INDICATOR_COLOR`, `NPC_PANEL_WIDTH`, `NPC_PANEL_HEIGHT`, `NPC_PANEL_PADDING` |

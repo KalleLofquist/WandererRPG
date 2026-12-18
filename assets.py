@@ -48,6 +48,34 @@ def load_image(relative_path: str | Path) -> pygame.Surface | None:
     return surface
 
 
+def load_spritesheet(
+    relative_path: str | Path, frame_width: int, frame_height: int
+) -> list[list[pygame.Surface]] | None:
+    """
+    Load an image and slice it into a grid of equal-sized frame surfaces.
+
+    Returns rows of frames (``rows[row][col]``), or ``None`` if the image is
+    missing/unreadable. Partial trailing cells are ignored.
+    """
+    sheet = load_image(relative_path)
+    if sheet is None:
+        return None
+    cols = sheet.get_width() // frame_width
+    rows = sheet.get_height() // frame_height
+    if cols == 0 or rows == 0:
+        return None
+    return [
+        [
+            sheet.subsurface(
+                pygame.Rect(col * frame_width, row * frame_height,
+                            frame_width, frame_height)
+            )
+            for col in range(cols)
+        ]
+        for row in range(rows)
+    ]
+
+
 def clear_cache() -> None:
     """Clear the image cache (useful for tests or hot-reloading assets)."""
     _image_cache.clear()

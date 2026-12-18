@@ -17,14 +17,18 @@ from settings import (
     PLAYER_ATTACK_PER_LEVEL,
     PLAYER_ATTACK_RANGE,
     PLAYER_BASE_XP_PER_LEVEL,
+    PLAYER_COLOR,
     PLAYER_HITBOX_SIZE,
     PLAYER_HP_PER_LEVEL,
+    PLAYER_IDLE_ANIM_FRAME_TICKS,
     PLAYER_INVINCIBILITY_FRAMES,
     PLAYER_KNOCKBACK_FORCE,
     PLAYER_KNOCKBACK_FRICTION,
     PLAYER_MAX_HP,
     PLAYER_SIZE,
     PLAYER_SPEED,
+    PLAYER_SPRITE_SIZE,
+    PLAYER_WALK_ANIM_FRAME_TICKS,
     PLAYER_XP_SCALE,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
@@ -468,6 +472,78 @@ def test_add_xp_can_chain_multiple_level_ups():
 # --------------------------------------------------------------------------- #
 #  Rendering smoke tests                                                      #
 # --------------------------------------------------------------------------- #
+
+
+def test_player_selects_idle_and_walk_rows_for_facing_direction():
+    p = Player(100.0, 100.0)
+    assert p._spritesheet is not None
+    assert p._spritesheet[0][0].get_size() == (
+        PLAYER_SPRITE_SIZE,
+        PLAYER_SPRITE_SIZE,
+    )
+    expected_rows = {
+        Player.RIGHT: (1, 9),
+        Player.DOWN: (0, 5),
+        Player.LEFT: (2, 7),
+        Player.UP: (3, 11),
+    }
+    for direction, (idle_row, walk_row) in expected_rows.items():
+        p._direction = direction
+        p._moving = False
+        p._anim_col = 1
+        assert p._current_sprite_frame() is p._spritesheet[idle_row][1]
+        p._moving = True
+        p._anim_col = 2
+        assert p._current_sprite_frame() is p._spritesheet[walk_row][2]
+
+
+def test_idle_and_walk_animations_advance():
+    tm = _open_map()
+    p = Player(100.0, 100.0)
+    assert p._moving is False
+    assert p._anim_col == 0
+
+    for _ in range(PLAYER_IDLE_ANIM_FRAME_TICKS):
+        p.handle_input(FakeKeys(), tm)
+    assert p._moving is False
+    assert p._anim_col == 1
+
+    for _ in range(PLAYER_WALK_ANIM_FRAME_TICKS):
+        p.handle_input(FakeKeys(pygame.K_RIGHT), tm)
+    assert p._moving is True
+    assert p._anim_col == 2
+
+
+def test_player_draw_uses_sprite_frame_when_available():
+    p = Player(100.0, 100.0)
+    cam = Camera(2000, 2000)
+    surface = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+    surface.fill((0, 0, 0))
+
+    p.draw(surface, cam)
+
+    frame = p._current_sprite_frame()
+    assert frame is not None
+    expected = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+    expected.fill((0, 0, 0))
+    screen_rect = cam.apply(p.rect)
+    sprite_rect = frame.get_rect(center=screen_rect.center)
+    expected.blit(frame, sprite_rect.topleft)
+    assert pygame.image.tobytes(surface, "RGB") == pygame.image.tobytes(expected, "RGB")
+
+
+def test_player_draw_falls_back_without_spritesheet(monkeypatch):
+    monkeypatch.setattr(player_mod.assets, "load_spritesheet", lambda *args: None)
+    p = Player(100.0, 100.0)
+    assert p._spritesheet is None
+    cam = Camera(2000, 2000)
+    surface = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+    surface.fill((0, 0, 0))
+
+    p.draw(surface, cam)
+
+    screen_rect = cam.apply(p.rect)
+    assert surface.get_at((screen_rect.x + 2, screen_rect.y + 2))[:3] == PLAYER_COLOR
 
 
 def test_draw_smoke_while_attacking_and_flashing():
