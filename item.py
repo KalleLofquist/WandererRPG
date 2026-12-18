@@ -2,6 +2,7 @@
 
 import math
 import pygame
+import assets
 import sounds
 from settings import (
     TILE_SIZE, ITEM_SIZE,
@@ -55,24 +56,34 @@ class HealthPotion(Item):
     """
     A green flask that restores POTION_HEAL_AMOUNT HP to the player.
 
-    Renders with a sine-wave brightness pulse so it stands out on the map.
+    Uses assets/items/health_potion.png when present; otherwise falls back to
+    a pulsing green square so the game still runs without assets.
     """
+
+    def __init__(self, tile_col: int, tile_row: int):
+        super().__init__(tile_col, tile_row)
+        self._sprite = assets.load_image("items/health_potion.png")
 
     def draw(self, surface: pygame.Surface, camera, frame_counter: int) -> None:
         """
-        Draw a pulsing green square at the item's world position.
+        Draw the potion sprite at its world position, or a pulsing green
+        square if the sprite asset is unavailable.
 
         Args:
             surface:       Display surface.
             camera:        Camera instance for world→screen transform.
-            frame_counter: Global frame counter used to drive the pulse animation.
+            frame_counter: Global frame counter used to drive the pulse fallback.
         """
+        screen_rect = camera.apply(self.rect)
+        if self._sprite is not None:
+            surface.blit(self._sprite, screen_rect.topleft)
+            return
+
         # Sinusoidal brightness oscillation ±30 around the base color
         pulse = math.sin(frame_counter / POTION_PULSE_FRAMES * 2.0 * math.pi)
         mod   = int(pulse * 30)
         color = tuple(max(0, min(255, c + mod)) for c in POTION_COLOR)
 
-        screen_rect = camera.apply(self.rect)
         pygame.draw.rect(surface, color, screen_rect)
 
         # Thin white border so it reads clearly against dark floors

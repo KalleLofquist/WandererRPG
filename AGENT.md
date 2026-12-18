@@ -64,6 +64,8 @@ WandererRPG/
 ├── npc.py           # NPC — proximity interaction, dialogue, quest wiring
 ├── quest.py         # DungeonClearQuest state machine
 ├── item.py          # Item base class + HealthPotion
+├── assets.py        # Asset path resolution + cached image loading (missing-file fallback)
+├── assets/          # Optional PNG/audio assets (see assets/README.md), loaded with fallbacks
 ├── particles.py     # Particle + ParticleManager — hit/kill/pickup bursts
 ├── hud.py           # draw_hud() + GameOverOverlay + PauseOverlay — screen-space UI
 ├── sounds.py        # Procedurally generated SFX + ambient music, safe no-op playback
@@ -310,14 +312,24 @@ UI assets (fonts, "!" indicator surface, `_panel_surf`) are created lazily on fi
 
 ---
 
+## Assets (`assets.py`)
+
+- `ASSETS_DIR` — absolute path to the project's `assets/` folder.
+- `asset_path(relative_path)` — resolves a path relative to `ASSETS_DIR`.
+- `load_image(relative_path)` — loads a PNG via pygame, calls `.convert_alpha()` when a display exists, and caches the surface (including misses). Returns `None` if missing/unreadable so callers fall back to procedural drawing.
+- `clear_cache()` — clears the image cache (tests/hot reload).
+- Asset conventions and folder layout are documented in `assets/README.md`.
+
+---
+
 ## Items (`item.py`)
 
 ```python
 HealthPotion(tile_col, tile_row)
 ```
 
-- 16×16px pulsing green square
-- `item.draw(surface, camera, frame_counter)` — pass the frame counter for pulse animation
+- 16×16px sprite from `assets/items/health_potion.png` (loaded/cached via `assets.load_image`). When the asset is missing, falls back to a pulsing green square.
+- `item.draw(surface, camera, frame_counter)` — pass the frame counter for pulse animation (fallback rendering only when no sprite asset is present)
 - `item.on_pickup(player)` — heals `min(POTION_HEAL_AMOUNT, max_hp - hp)`, plays the potion sound, returns `True` (remove from list). Returns `False` and stays on the ground at full HP or when the player is dead (`hp <= 0`).
 - Player death is resolved before item pickup in `Game._update_playing()`, so a lethal hit cannot be undone by a potion picked up in the same frame.
 - Pickup: check `player.rect.colliderect(item.rect)` each frame, iterate a copy of the list; on pickup emit a green particle burst and remove the item from `map_state.items`
