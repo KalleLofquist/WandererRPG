@@ -1,9 +1,11 @@
 # combat.py — Resolves combat between player and enemies each frame.
 
+from collision import line_of_sight_clear
 from settings import MAP_ID_DUNGEON
 
 
-def resolve_combat(player, enemies, camera, particle_manager, quest=None, current_map_id=None):
+def resolve_combat(player, enemies, camera, particle_manager, quest=None, current_map_id=None,
+                   tilemap=None):
     """
     Resolve all combat interactions for this frame.
 
@@ -14,6 +16,7 @@ def resolve_combat(player, enemies, camera, particle_manager, quest=None, curren
         particle_manager: ParticleManager instance.
         quest:          Optional DungeonClearQuest instance.
         current_map_id: Current map ID string (for XP/quest routing).
+        tilemap:        Optional TileMap for wall line-of-sight checks.
 
     Returns:
         List of Enemy instances that died this frame.
@@ -27,6 +30,10 @@ def resolve_combat(player, enemies, camera, particle_manager, quest=None, curren
         py = player.rect.centery
         for enemy in enemies:
             if attack_rect.colliderect(enemy.rect):
+                if tilemap is not None and not line_of_sight_clear(
+                    px, py, enemy.rect.centerx, enemy.rect.centery, tilemap
+                ):
+                    continue
                 # Only damage each enemy once per swing
                 if player.try_mark_hit(enemy):
                     enemy.take_damage(player.attack_damage)
@@ -50,6 +57,11 @@ def resolve_combat(player, enemies, camera, particle_manager, quest=None, curren
     # --- Enemies attacking player ---
     for enemy in enemies:
         if not enemy.is_dead and enemy.can_attack_player(player.hitbox):
+            if tilemap is not None and not line_of_sight_clear(
+                enemy.rect.centerx, enemy.rect.centery,
+                player.rect.centerx, player.rect.centery, tilemap,
+            ):
+                continue
             # Only consume the enemy's attack (and apply hit feedback) when
             # damage actually lands; hits absorbed by i-frames do nothing.
             if player.take_damage(enemy.damage):

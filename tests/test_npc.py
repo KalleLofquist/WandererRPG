@@ -18,7 +18,11 @@ from settings import (
     NPC_INTERACT_RADIUS,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
+    TILE_FLOOR,
+    TILE_SIZE,
+    TILE_WALL,
 )
+from tilemap import TileMap
 
 
 class FakePlayer:
@@ -81,6 +85,30 @@ def test_is_in_range_and_indicator_update():
     assert npc._show_indicator is True
     npc.update(far)
     assert npc._show_indicator is False
+
+
+def test_is_in_range_and_indicator_blocked_by_wall_with_tilemap(monkeypatch):
+    monkeypatch.setattr(npc_mod, "NPC_INTERACT_RADIUS", 100)
+    open_tm = TileMap([[TILE_FLOOR] * 5 for _ in range(3)])
+    wall_grid = [[TILE_FLOOR] * 5 for _ in range(3)]
+    wall_grid[1][2] = TILE_WALL
+    wall_tm = TileMap(wall_grid)
+
+    npc = NPC(1, 1, "Elder", ["Hello"])
+    player = pygame.Rect(
+        3 * TILE_SIZE + (TILE_SIZE - 28) // 2,
+        1 * TILE_SIZE + (TILE_SIZE - 28) // 2,
+        28,
+        28,
+    )
+
+    assert npc.is_in_range(player, open_tm) is True
+    assert npc.is_in_range(player, wall_tm) is False
+
+    npc.update(player, wall_tm)
+    assert npc._show_indicator is False
+    npc.update(player, open_tm)
+    assert npc._show_indicator is True
 
 
 def test_is_in_range_boundary_is_inclusive():

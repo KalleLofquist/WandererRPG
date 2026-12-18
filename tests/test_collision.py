@@ -1,6 +1,6 @@
 # tests/test_collision.py — corner sampling for tile collision.
 
-from collision import corners_clear
+from collision import corners_clear, line_of_sight_clear
 from settings import TILE_SIZE, TILE_FLOOR, TILE_WALL, TILE_EXIT
 from tilemap import TileMap
 
@@ -72,3 +72,39 @@ def test_wall_tile_blocks():
     tm = _map([[TILE_WALL, TILE_FLOOR]])
     assert corners_clear(0, 0, TILE_SIZE, tm) is False
     assert corners_clear(TILE_SIZE, 0, TILE_SIZE, tm) is True
+
+
+def test_line_of_sight_clear_across_open_floor_and_blocked_by_wall():
+    open_tm = _map([[TILE_FLOOR] * 4 for _ in range(3)])
+    assert line_of_sight_clear(16, 16, 3 * TILE_SIZE + 16, 16, open_tm) is True
+
+    grid = [[TILE_FLOOR, TILE_WALL, TILE_FLOOR] for _ in range(3)]
+    wall_tm = _map(grid)
+    assert line_of_sight_clear(16, 16, 2 * TILE_SIZE + 16, 16, wall_tm) is False
+
+
+def test_line_of_sight_same_point_checks_tile():
+    tm = _map([[TILE_FLOOR, TILE_WALL]])
+    assert line_of_sight_clear(16, 16, 16, 16, tm) is True
+    assert line_of_sight_clear(TILE_SIZE + 16, 16, TILE_SIZE + 16, 16, tm) is False
+
+
+def test_line_of_sight_diagonal_blocked_by_wall():
+    grid = [
+        [TILE_FLOOR, TILE_FLOOR, TILE_FLOOR],
+        [TILE_FLOOR, TILE_WALL, TILE_FLOOR],
+        [TILE_FLOOR, TILE_FLOOR, TILE_FLOOR],
+    ]
+    tm = _map(grid)
+    assert line_of_sight_clear(16, 16, 2 * TILE_SIZE + 16, 2 * TILE_SIZE + 16, tm) is False
+
+
+def test_line_of_sight_open_diagonal_and_vertical_are_clear():
+    tm = _map([[TILE_FLOOR] * 4 for _ in range(4)])
+    assert line_of_sight_clear(16, 16, 2 * TILE_SIZE + 16, 2 * TILE_SIZE + 16, tm) is True
+    assert line_of_sight_clear(16, 16, 16, 3 * TILE_SIZE + 16, tm) is True
+
+
+def test_line_of_sight_endpoint_out_of_bounds_is_blocked():
+    tm = _map([[TILE_FLOOR] * 3 for _ in range(3)])
+    assert line_of_sight_clear(16, 16, -16, 16, tm) is False

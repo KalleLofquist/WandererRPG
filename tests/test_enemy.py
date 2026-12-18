@@ -155,6 +155,55 @@ def test_chase_gives_up_beyond_lose_radius():
     assert e2.state == STATE_PATROL
 
 
+def test_enemy_cannot_detect_player_through_wall():
+    grid = [[TILE_FLOOR] * 10 for _ in range(5)]
+    for row in range(5):
+        grid[row][5] = TILE_WALL
+    tm = TileMap(grid)
+    e = Enemy(3 * TILE_SIZE, 2 * TILE_SIZE, (2, 2), (4, 2))
+    player = _player_rect_at(
+        7 * TILE_SIZE + TILE_SIZE // 2,
+        2 * TILE_SIZE + TILE_SIZE // 2,
+    )
+
+    e.update(player, tm)
+
+    assert e.state == STATE_PATROL
+
+
+def test_enemy_loses_chase_when_line_of_sight_is_blocked():
+    grid = [[TILE_FLOOR] * 10 for _ in range(5)]
+    for row in range(5):
+        grid[row][5] = TILE_WALL
+    tm = TileMap(grid)
+    e = Enemy(3 * TILE_SIZE, 2 * TILE_SIZE, (2, 2), (4, 2))
+    e.state = STATE_CHASE
+    player = _player_rect_at(
+        7 * TILE_SIZE + TILE_SIZE // 2,
+        2 * TILE_SIZE + TILE_SIZE // 2,
+    )
+
+    e.update(player, tm)
+
+    assert e.state == STATE_PATROL
+
+
+def test_enemy_detects_player_with_clear_line_of_sight_on_wall_map():
+    grid = [[TILE_FLOOR] * 10 for _ in range(5)]
+    for row in range(5):
+        grid[row][5] = TILE_WALL
+    tm = TileMap(grid)
+    e = Enemy(3 * TILE_SIZE, 2 * TILE_SIZE, (2, 2), (4, 2))
+    player = _player_rect_at(
+        TILE_SIZE + TILE_SIZE // 2,
+        2 * TILE_SIZE + TILE_SIZE // 2,
+    )
+
+    e.update(player, tm)
+
+    assert e.state == STATE_CHASE
+
+
 def test_chase_moves_toward_player():
     tm = _open_map()
     e = Enemy(5 * TILE_SIZE, 5 * TILE_SIZE, (5, 5), (9, 5))

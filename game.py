@@ -102,7 +102,7 @@ class Game:
                 npc.interact(player=self.player)   # advance or close
                 return
         for npc in self.map_state.npcs:
-            if npc.is_in_range(self.player.rect):
+            if npc.is_in_range(self.player.rect, self.map_state.tilemap):
                 npc.interact(player=self.player)   # start dialogue
                 return
 
@@ -175,7 +175,7 @@ class Game:
         # NPC indicators are still refreshed so the "!" stays correct.
         if self._dialogue_open():
             for npc in map_state.npcs:
-                npc.update(player.rect)
+                npc.update(player.rect, map_state.tilemap)
             return
 
         keys = pygame.key.get_pressed()
@@ -186,7 +186,7 @@ class Game:
 
         # NPC proximity check (drives "!" indicator)
         for npc in map_state.npcs:
-            npc.update(player.rect)
+            npc.update(player.rect, map_state.tilemap)
 
         # Enemies
         for enemy in map_state.enemies:
@@ -196,6 +196,7 @@ class Game:
         dead_enemies = resolve_combat(
             player, map_state.enemies, map_state.camera, self.particle_manager,
             quest=self.quest, current_map_id=self.current_map_id,
+            tilemap=map_state.tilemap,
         )
         for dead in dead_enemies:
             if dead in map_state.enemies:

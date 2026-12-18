@@ -11,6 +11,7 @@ from settings import (
     DIALOGUE_BG_COLOR, DIALOGUE_TEXT_COLOR, DIALOGUE_BORDER_COLOR,
     DUNGEON_KILL_QUEST_TARGET,
 )
+from collision import line_of_sight_clear
 from quest import STATE_INACTIVE, STATE_ACTIVE, STATE_COMPLETE, STATE_REWARDED
 
 # ---- Module-level UI cache (created lazily after pygame.init()) --------
@@ -141,15 +142,28 @@ class NPC:
             ]
         return ["..."]
 
-    def is_in_range(self, player_rect: pygame.Rect) -> bool:
-        """Return True if the player's centre is within NPC_INTERACT_RADIUS."""
-        dx = self.rect.centerx - player_rect.centerx
-        dy = self.rect.centery - player_rect.centery
-        return math.hypot(dx, dy) <= NPC_INTERACT_RADIUS
+    def is_in_range(self, player_rect: pygame.Rect, tilemap=None) -> bool:
+        """
+        Return True if the player's centre is within NPC_INTERACT_RADIUS.
 
-    def update(self, player_rect: pygame.Rect) -> None:
+        When *tilemap* is supplied, a wall between the NPC and player blocks
+        interaction (line-of-sight check).
+        """
+        npc_rect = self.rect
+        dx = npc_rect.centerx - player_rect.centerx
+        dy = npc_rect.centery - player_rect.centery
+        if math.hypot(dx, dy) > NPC_INTERACT_RADIUS:
+            return False
+        if tilemap is not None and not line_of_sight_clear(
+            npc_rect.centerx, npc_rect.centery,
+            player_rect.centerx, player_rect.centery, tilemap,
+        ):
+            return False
+        return True
+
+    def update(self, player_rect: pygame.Rect, tilemap=None) -> None:
         """Refresh indicator visibility — call once per frame."""
-        self._show_indicator = self.is_in_range(player_rect)
+        self._show_indicator = self.is_in_range(player_rect, tilemap)
 
     def _finish_conversation(self, player=None) -> None:
         """

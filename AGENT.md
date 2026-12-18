@@ -57,7 +57,7 @@ WandererRPG/
 ├── maps.py          # Map grid/spawn definitions for Town and Dungeon
 ├── tilemap.py       # TileMap — pre-rendered surface, wall queries, TOWN_THEME / DUNGEON_THEME
 ├── camera.py        # Camera — follows player, clamps to map edges, screen shake
-├── collision.py     # corners_clear() — shared four-corner tile collision helper
+├── collision.py     # corners_clear() + line_of_sight_clear() — shared tile collision helpers
 ├── player.py        # Player — movement, combat, HP, XP/leveling, knockback, rendering
 ├── enemy.py         # Enemy — patrol/chase AI, attack rect, combat, rendering
 ├── combat.py        # resolve_combat() — per-frame combat resolution
@@ -249,10 +249,10 @@ Enemy(x, y, patrol_start, patrol_end, hp=None, speed=None, damage=None, xp_value
 
 ### State machine
 ```
-PATROL ──(dist ≤ ENEMY_DETECT_RADIUS)──→ CHASE
-CHASE  ──(dist > ENEMY_LOSE_RADIUS)────→ PATROL
+PATROL ──(dist ≤ ENEMY_DETECT_RADIUS and clear line of sight)──→ CHASE
+CHASE  ──(dist > ENEMY_LOSE_RADIUS or line of sight blocked)───→ PATROL
 ```
-Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WAYPOINT_ARRIVE_DIST`) or when stuck.
+Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WAYPOINT_ARRIVE_DIST`) or when stuck. Line-of-sight uses `collision.line_of_sight_clear()`.
 
 ### Combat API
 - `get_attack_rect() -> pygame.Rect` — directional frontal hitbox using `ENEMY_ATTACK_RANGE` (20 px) and `ENEMY_SIZE` (mirrors `Player.get_attack_rect()`).
@@ -265,12 +265,12 @@ Hysteresis prevents flickering. Patrol switches waypoint on arrival (< `ENEMY_WA
 
 ## Combat (`combat.py`)
 
-`resolve_combat(player, enemies, camera, particle_manager, quest=None, current_map_id=None) -> list[Enemy]`
+`resolve_combat(player, enemies, camera, particle_manager, quest=None, current_map_id=None, tilemap=None) -> list[Enemy]`
 
 Each frame:
-1. **Player attacking enemies:** if `player.is_attacking`, check `player.get_attack_rect()` against each `enemy.rect`. On overlap, `player.try_mark_hit(enemy)` ensures each enemy is hit at most once per swing. On a new hit: `enemy.take_damage(player.attack_damage)`, camera shake `(4, 10)`, white particle burst, `enemy.apply_knockback(player_centre)`. Newly dead enemies are collected.
+1. **Player attacking enemies:** if `player.is_attacking`, check `player.get_attack_rect()` against each `enemy.rect`. When `tilemap` is provided, the hit is skipped if a wall blocks line of sight between the player and enemy centres. On overlap, `player.try_mark_hit(enemy)` ensures each enemy is hit at most once per swing. On a new hit: `enemy.take_damage(player.attack_damage)`, camera shake `(4, 10)`, white particle burst, `enemy.apply_knockback(player_centre)`. Newly dead enemies are collected.
 2. **Death rewards:** for each newly dead enemy, grant `enemy.xp_value` via `player.add_xp()`, emit a red death burst, and — only when `current_map_id == MAP_ID_DUNGEON` — call `quest.on_enemy_killed()` (if quest provided).
-3. **Enemies attacking the player:** for each living enemy where `enemy.can_attack_player(player.hitbox)` is `True`, call `player.take_damage(enemy.damage)`. Only if that returns `True` (damage landed) does the enemy call `enemy.do_attack()` (spending its cooldown), shake the camera `(8, 15)`, and apply knockback to the player. Hits absorbed by i-frames do **not** consume the enemy's cooldown or trigger shake/knockback.
+3. **Enemies attacking the player:** for each living enemy where `enemy.can_attack_player(player.hitbox)` is `True` (and, when `tilemap` is provided, line of sight to the player is clear), call `player.take_damage(enemy.damage)`. Only if that returns `True` (damage landed) does the enemy call `enemy.do_attack()` (spending its cooldown), shake the camera `(8, 15)`, and apply knockback to the player. Hits absorbed by i-frames do **not** consume the enemy's cooldown or trigger shake/knockback.
 4. Returns the list of newly-dead enemies; the caller removes them from the active enemy list (and thus from the cached `MapState`).
 
 Enemy damage uses `enemy.damage` (per-instance), not the global constant — so dungeon enemies hit harder.
@@ -283,12 +283,12 @@ Enemy damage uses `enemy.damage` (per-instance), not the global constant — so 
 NPC(tile_col, tile_row, name, dialogue_lines)
 ```
 
-- `npc.update(player_rect)` — call each frame to update the "!" indicator
+- `npc.update(player_rect, tilemap=None)` — call each frame to update the "!" indicator; with a tilemap, a wall blocks visibility
 - `npc.set_quest(quest)` — wire a `DungeonClearQuest` so dialogue adapts to quest state
 - `npc.interact(player=None)` — opens dialogue at page 0 (rebuilding lines via `_get_dynamic_lines()`), advances pages, and when advancing past the last line closes and calls `_finish_conversation(player)`. Plays the dialogue bleep.
 - `npc._finish_conversation(player=None)` — end-of-dialogue quest effects: `INACTIVE → quest.accept()`; `COMPLETE` with a player → `quest.collect_reward(player)`.
 - `npc.close_dialogue(player=None)` — closes immediately; if closed while on the **last** dialogue page (`_line_index >= len(lines) - 1`) it calls `_finish_conversation(player)`, otherwise it just closes without changing quest state. No-op if not talking.
-- `npc.is_in_range(player_rect)` — centre distance ≤ `NPC_INTERACT_RADIUS`
+- `npc.is_in_range(player_rect, tilemap=None)` — centre distance ≤ `NPC_INTERACT_RADIUS` (and, with a tilemap, clear line of sight)
 - `npc.draw(surface, camera)` — draws body + indicator
 - `npc.draw_dialogue(surface)` — draws the bottom-screen dialogue panel (screen space) with `[ E ] Next/Close | [ Q ] Close` hint
 

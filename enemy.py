@@ -13,7 +13,7 @@ from settings import (
     ENEMY_XP_VALUE, ENEMY_KNOCKBACK_FORCE, ENEMY_KNOCKBACK_FRICTION,
     ENEMY_SIZE, ENEMY_HIT_FLASH_FRAMES, ENEMY_WAYPOINT_ARRIVE_DIST,
 )
-from collision import corners_clear
+from collision import corners_clear, line_of_sight_clear
 
 # Arrow indicator color (darker red)
 _ENEMY_ARROW_COLOR = tuple(max(0, c - 50) for c in ENEMY_COLOR)
@@ -185,10 +185,16 @@ class Enemy:
         dist = math.hypot(px - ex, py - ey)
 
         # --- State transitions ---
-        if self.state == STATE_PATROL and dist <= ENEMY_DETECT_RADIUS:
-            self.state = STATE_CHASE
-        elif self.state == STATE_CHASE and dist > ENEMY_LOSE_RADIUS:
-            self.state = STATE_PATROL
+        if self.state == STATE_PATROL:
+            if dist <= ENEMY_DETECT_RADIUS and line_of_sight_clear(
+                ex, ey, px, py, tilemap
+            ):
+                self.state = STATE_CHASE
+        elif self.state == STATE_CHASE:
+            if dist > ENEMY_LOSE_RADIUS or not line_of_sight_clear(
+                ex, ey, px, py, tilemap
+            ):
+                self.state = STATE_PATROL
 
         # --- Behaviour ---
         if self.state == STATE_PATROL:

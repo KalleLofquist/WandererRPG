@@ -17,7 +17,10 @@ from settings import (
     PLAYER_ATTACK_DAMAGE,
     PLAYER_KNOCKBACK_FORCE,
     PLAYER_MAX_HP,
+    TILE_FLOOR,
+    TILE_WALL,
 )
+from tilemap import TileMap
 
 
 def _setup(player_pos=(100.0, 100.0), enemy_pos=(140.0, 102.0), enemy_hp=None, xp_value=None):
@@ -84,6 +87,43 @@ def test_player_not_attacking_does_not_hit():
     player, enemy, cam, pm = _setup()
     resolve_combat(player, [enemy], cam, pm)
     assert enemy.hp == ENEMY_MAX_HP
+
+
+def test_player_attack_blocked_by_wall_tilemap():
+    grid = [[TILE_FLOOR] * 6 for _ in range(3)]
+    for row in range(3):
+        grid[row][2] = TILE_WALL
+    tm = TileMap(grid)
+
+    player = Player(32.0, 32.0)
+    player._direction = Player.RIGHT
+    enemy = Enemy(96.0, 32.0, (3, 1), (4, 1))
+    cam = Camera(2000, 2000)
+    pm = ParticleManager()
+    player.try_attack()
+
+    dead = resolve_combat(player, [enemy], cam, pm, tilemap=tm)
+
+    assert dead == []
+    assert enemy.hp == ENEMY_MAX_HP
+    assert cam.shake_duration == 0
+    assert pm.particles == []
+
+
+def test_player_attack_with_clear_line_of_sight_hits():
+    tm = TileMap([[TILE_FLOOR] * 6 for _ in range(3)])
+
+    player = Player(32.0, 32.0)
+    player._direction = Player.RIGHT
+    enemy = Enemy(96.0, 32.0, (3, 1), (4, 1))
+    cam = Camera(2000, 2000)
+    pm = ParticleManager()
+    player.try_attack()
+
+    dead = resolve_combat(player, [enemy], cam, pm, tilemap=tm)
+
+    assert dead == []
+    assert enemy.hp == ENEMY_MAX_HP - PLAYER_ATTACK_DAMAGE
 
 
 # --------------------------------------------------------------------------- #
