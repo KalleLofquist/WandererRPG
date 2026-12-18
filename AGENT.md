@@ -362,7 +362,8 @@ sounds.stop_music()         # stop ambient
 ### Playback semantics
 - `_play(sound)` — internal helper used by all SFX wrappers: no-op if `sound is None` or `not pygame.mixer.get_init()`; otherwise calls `sound.play()` and catches `pygame.error`, logging at debug level (`logging.getLogger(__name__)`).
 - `_play_music(sound)` — same safety for the reserved looping music channel (stops previous track, plays with `loops=-1`).
-- `init()` returns early (with a debug log) when numpy is unavailable **or** the mixer is not initialised; individual asset generation failures are logged at debug level instead of silent `pass` blocks.
+- `init()` returns early (with a debug log) when numpy is unavailable **or** the mixer is not initialised; individual asset generation failures are logged at warning level instead of silent `pass` blocks.
+- `_to_sound()` adapts the array shape to the mixer's actual channel count from `pygame.mixer.get_init()` (1-D for mono, `(n_samples, channels)` for stereo/multi-channel), so audio works with both `main.py`'s mono `pre_init` and default stereo init.
 - All gameplay modules (`player.py`, `enemy.py`, `npc.py`, `item.py`, `world.py`) import `sounds` at top level (no circular import — `sounds` depends only on `pygame`, `numpy`, `logging`) and call `sounds.play_*()` directly. Everything degrades to a silent no-op when audio is unavailable.
 
 ### Adding a new sound

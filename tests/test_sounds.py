@@ -154,6 +154,77 @@ def test_sound_helper_waveforms():
     assert len(sine) == len(sweep)
 
 
+def test_to_sound_matches_mono_mixer_shape(monkeypatch):
+    if not sounds._NUMPY_OK:
+        pytest.skip("numpy not available")
+    import numpy as np
+
+    captured = []
+    sentinel = object()
+    monkeypatch.setattr(pygame.mixer, "get_init", lambda: (44100, -16, 1))
+    monkeypatch.setattr(
+        pygame.sndarray, "make_sound", lambda arr: captured.append(arr) or sentinel
+    )
+
+    result = sounds._to_sound(np.array([1, 2, 3], dtype=np.int16))
+
+    assert result is sentinel
+    assert captured[0].ndim == 1
+    assert captured[0].tolist() == [1, 2, 3]
+
+
+def test_to_sound_matches_stereo_mixer_shape(monkeypatch):
+    if not sounds._NUMPY_OK:
+        pytest.skip("numpy not available")
+    import numpy as np
+
+    captured = []
+    sentinel = object()
+    monkeypatch.setattr(pygame.mixer, "get_init", lambda: (44100, -16, 2))
+    monkeypatch.setattr(
+        pygame.sndarray, "make_sound", lambda arr: captured.append(arr) or sentinel
+    )
+
+    result = sounds._to_sound(np.array([1, 2, 3], dtype=np.int16))
+
+    assert result is sentinel
+    assert captured[0].shape == (3, 2)
+    assert (captured[0][:, 0] == np.array([1, 2, 3], dtype=np.int16)).all()
+    assert (captured[0][:, 1] == np.array([1, 2, 3], dtype=np.int16)).all()
+
+
+def test_init_builds_all_assets_with_mono_mixer(monkeypatch):
+    if not sounds._NUMPY_OK:
+        pytest.skip("numpy not available")
+
+    class FakeSound:
+        def set_volume(self, value):
+            pass
+
+    created = []
+    monkeypatch.setattr(pygame.mixer, "get_init", lambda: (44100, -16, 1))
+    monkeypatch.setattr(
+        pygame.sndarray,
+        "make_sound",
+        lambda arr: created.append(arr) or FakeSound(),
+    )
+    monkeypatch.setattr(pygame.mixer, "set_reserved", lambda n: None)
+    monkeypatch.setattr(pygame.mixer, "Channel", lambda idx: object())
+
+    sounds.init()
+
+    assert sounds._swing is not None
+    assert sounds._hit_enemy is not None
+    assert sounds._hit_player is not None
+    assert sounds._potion is not None
+    assert sounds._dialogue is not None
+    assert sounds._level_up_sound is not None
+    assert sounds._town_drone is not None
+    assert sounds._dungeon_drone is not None
+    assert len(created) == 8
+    assert all(arr.ndim == 1 for arr in created)
+
+
 def test_play_invokes_sound_play_when_mixer_ready(monkeypatch):
     played = []
 

@@ -46,14 +46,19 @@ def _to_sound(arr) -> pygame.Sound:
     """
     Convert a 1-D int16 numpy array to a pygame Sound.
 
-    pygame-ce initialises the mixer as stereo (2 channels) regardless of the
-    pre_init channel argument, so make_sound always needs a (n_samples, 2)
-    array.  We duplicate the mono signal into both channels.
+    The mixer channel count depends on pygame.mixer.pre_init()/platform
+    defaults: a mono mixer expects a 1-D array, while multi-channel mixers
+    expect an (n_samples, channels) array.  Match the shape reported by
+    pygame.mixer.get_init().
     """
     arr = np.ascontiguousarray(arr, dtype=np.int16)
-    # Always produce stereo — duplicate mono into left + right channels
-    stereo = np.column_stack([arr, arr])
-    return pygame.sndarray.make_sound(stereo)
+    init = pygame.mixer.get_init()
+    channels = init[2] if init is not None else 1
+    if channels == 1:
+        sound_arr = arr
+    else:
+        sound_arr = np.tile(arr[:, None], (1, channels))
+    return pygame.sndarray.make_sound(sound_arr)
 
 
 def _sweep_sound(freq_start: float, freq_end: float, duration: float,
@@ -158,7 +163,7 @@ def init() -> None:
         _swing = _to_sound(wave)
         _swing.set_volume(_SFX_VOL)
     except Exception as exc:
-        logger.debug("Failed to generate swing sound: %s", exc)
+        logger.warning("Failed to generate swing sound: %s", exc)
 
     # ---- hit_enemy — 0.1 s, low thud: 120 Hz + white noise, fast decay -
     try:
@@ -172,7 +177,7 @@ def init() -> None:
         _hit_enemy = _to_sound(wave)
         _hit_enemy.set_volume(_SFX_VOL)
     except Exception as exc:
-        logger.debug("Failed to generate hit_enemy sound: %s", exc)
+        logger.warning("Failed to generate hit_enemy sound: %s", exc)
 
     # ---- hit_player — 0.15 s, hurt sound: 300 Hz → 150 Hz, moderate decay
     try:
@@ -180,7 +185,7 @@ def init() -> None:
         _hit_player = _to_sound(wave)
         _hit_player.set_volume(_SFX_VOL)
     except Exception as exc:
-        logger.debug("Failed to generate hit_player sound: %s", exc)
+        logger.warning("Failed to generate hit_player sound: %s", exc)
 
     # ---- potion — 0.2 s, chime: C5 (523 Hz) + E5 (659 Hz), bell envelope
     try:
@@ -197,7 +202,7 @@ def init() -> None:
         _potion = _to_sound(wave)
         _potion.set_volume(_SFX_VOL)
     except Exception as exc:
-        logger.debug("Failed to generate potion sound: %s", exc)
+        logger.warning("Failed to generate potion sound: %s", exc)
 
     # ---- dialogue — 0.08 s, 440 Hz square-ish bleep (odd harmonics) -----
     try:
@@ -211,7 +216,7 @@ def init() -> None:
         _dialogue = _to_sound(wave)
         _dialogue.set_volume(_SFX_VOL)
     except Exception as exc:
-        logger.debug("Failed to generate dialogue sound: %s", exc)
+        logger.warning("Failed to generate dialogue sound: %s", exc)
 
     # ---- level_up — 0.4 s ascending arpeggio: C5(523)+E5(659)+G5(784) ----
     try:
@@ -230,7 +235,7 @@ def init() -> None:
         _level_up_sound.set_volume(_SFX_VOL)
     except Exception as exc:
         _level_up_sound = None
-        logger.debug("Failed to generate level_up sound: %s", exc)
+        logger.warning("Failed to generate level_up sound: %s", exc)
 
     # ---- town drone — 2 s loop, 110 Hz + 220 Hz gentle blend -----------
     try:
@@ -245,7 +250,7 @@ def init() -> None:
         _town_drone = _to_sound(wave)
         _town_drone.set_volume(_MUSIC_VOL)
     except Exception as exc:
-        logger.debug("Failed to generate town music: %s", exc)
+        logger.warning("Failed to generate town music: %s", exc)
 
     # ---- dungeon drone — 2 s loop, 80 Hz + 160 Hz darker ---------------
     try:
@@ -260,14 +265,14 @@ def init() -> None:
         _dungeon_drone = _to_sound(wave)
         _dungeon_drone.set_volume(_MUSIC_VOL)
     except Exception as exc:
-        logger.debug("Failed to generate dungeon music: %s", exc)
+        logger.warning("Failed to generate dungeon music: %s", exc)
 
     # Reserve channel 0 exclusively for ambient music
     try:
         pygame.mixer.set_reserved(1)
         _music_channel = pygame.mixer.Channel(0)
     except Exception as exc:
-        logger.debug("Failed to reserve music channel: %s", exc)
+        logger.warning("Failed to reserve music channel: %s", exc)
 
 
 # ---- Sound-effect play functions -------------------------------------
