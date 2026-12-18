@@ -163,7 +163,9 @@ class NPC:
 
     def update(self, player_rect: pygame.Rect, tilemap=None) -> None:
         """Refresh indicator visibility — call once per frame."""
-        self._show_indicator = self.is_in_range(player_rect, tilemap)
+        self._show_indicator = (
+            not self.is_talking and self.is_in_range(player_rect, tilemap)
+        )
 
     def _finish_conversation(self, player=None) -> None:
         """
@@ -199,6 +201,7 @@ class NPC:
             self._dialogue_lines = self._get_dynamic_lines()
             self.is_talking  = True
             self._line_index = 0
+            self._show_indicator = False
         else:
             self._line_index += 1
             if self._line_index >= len(self._dialogue_lines):

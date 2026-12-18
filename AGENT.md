@@ -283,7 +283,7 @@ Enemy damage uses `enemy.damage` (per-instance), not the global constant — so 
 NPC(tile_col, tile_row, name, dialogue_lines)
 ```
 
-- `npc.update(player_rect, tilemap=None)` — call each frame to update the "!" indicator; with a tilemap, a wall blocks visibility
+- `npc.update(player_rect, tilemap=None)` — call each frame to update the "!" indicator (hidden while `is_talking`); with a tilemap, a wall blocks visibility
 - `npc.set_quest(quest)` — wire a `DungeonClearQuest` so dialogue adapts to quest state
 - `npc.interact(player=None)` — opens dialogue at page 0 (rebuilding lines via `_get_dynamic_lines()`), advances pages, and when advancing past the last line closes and calls `_finish_conversation(player)`. Plays the dialogue bleep.
 - `npc._finish_conversation(player=None)` — end-of-dialogue quest effects: `INACTIVE → quest.accept()`; `COMPLETE` with a player → `quest.collect_reward(player)`.

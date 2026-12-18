@@ -87,6 +87,25 @@ def test_is_in_range_and_indicator_update():
     assert npc._show_indicator is False
 
 
+def test_indicator_is_hidden_while_talking():
+    npc = _make_npc(["Hello there."])
+    near = pygame.Rect(npc.rect.centerx - 14, npc.rect.centery - 14, 28, 28)
+
+    npc.update(near)
+    assert npc._show_indicator is True
+
+    npc.interact()
+    assert npc.is_talking is True
+    assert npc._show_indicator is False
+    npc.update(near)
+    assert npc._show_indicator is False
+
+    npc.close_dialogue()
+    assert npc.is_talking is False
+    npc.update(near)
+    assert npc._show_indicator is True
+
+
 def test_is_in_range_and_indicator_blocked_by_wall_with_tilemap(monkeypatch):
     monkeypatch.setattr(npc_mod, "NPC_INTERACT_RADIUS", 100)
     open_tm = TileMap([[TILE_FLOOR] * 5 for _ in range(3)])
